@@ -1,0 +1,184 @@
+# Copyright 2026 Kevin French
+"""Talk to Todoist: reads through the official SDK, writes through the official Sync endpoint.
+
+Writes use ``/api/v1/sync`` because only its command ``uuid`` is idempotent: Todoist skips a command
+whose ``uuid`` already succeeded and remembers it for at least 14 days. The REST endpoints ignore
+``X-Request-Id``, so two machines creating the same task through them would make a duplicate.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+import httpx
+from todoist_api_python.api import TodoistAPI
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+SYNC_URL = "https://api.todoist.com/api/v1/sync"
+SYNC_BATCH_SIZE = 100
+SYNC_TIMEOUT_SECONDS = 60.0
+# Todoist answers completed-task queries for at most this many days at once.
+COMPLETED_WINDOW_MAX_DAYS = 89
+PAGE_LIMIT = 200
+
+
+class TodoistError(RuntimeError):
+    """A Todoist request failed or one of its commands was rejected."""
+
+
+@dataclass(frozen=True)
+class TaskInfo:
+    """The parts of a Todoist task the sync reads.
+
+    Attributes:
+        id: Task id.
+        content: Task title.
+        description: Task description, which carries the GitHub key line.
+        project_id: Project the task is in now.
+        section_id: Section the task is in now, if any.
+        labels: Labels on the task.
+    """
+
+    id: str
+    content: str
+    description: str
+    project_id: str
+    section_id: str | None
+    labels: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Command:
+    """One Sync API command.
+
+    Attributes:
+        type: Command name, for example ``item_add``.
+        args: Command arguments.
+        uuid: Idempotency key. Todoist skips a command whose uuid already succeeded.
+        temp_id: Temporary id for created resources.
+    """
+
+    type: str
+    args: dict[str, Any]
+    uuid: str
+    temp_id: str | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        """Return the command in the Sync API's wire format."""
+        data: dict[str, Any] = {"type": self.type, "uuid": self.uuid, "args": self.args}
+        if self.temp_id is not None:
+            data["temp_id"] = self.temp_id
+        return data
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """Projects and sections, looked up by name.
+
+    Attributes:
+        projects: Project name to id. The first project with a name wins.
+        sections: ``(project id, section name)`` to section id.
+    """
+
+    projects: dict[str, str] = field(default_factory=dict)
+    sections: dict[tuple[str, str], str] = field(default_factory=dict)
+
+    def section_names(self) -> list[str]:
+        """Return every distinct section name, sorted."""
+        return sorted({name for _, name in self.sections})
+
+
+def _task_info(task: Any) -> TaskInfo:  # noqa: ANN401 - SDK Task model
+    return TaskInfo(
+        id=task.id,
+        content=task.content,
+        description=task.description or "",
+        project_id=task.project_id,
+        section_id=task.section_id,
+        labels=tuple(task.labels or ()),
+    )
+
+
+class TodoistClient:
+    """The Todoist calls the sync makes."""
+
+    def __init__(self, token: str, *, client: httpx.Client | None = None) -> None:
+        """Create a client.
+
+        Args:
+            token: Todoist API token.
+            client: HTTP client shared by the SDK and the Sync calls. Tests pass a mock transport.
+        """
+        self._token = token
+        self._http = client or httpx.Client(timeout=SYNC_TIMEOUT_SECONDS)
+        self._api = TodoistAPI(token, client=self._http)
+
+    def active_tasks(self, label: str) -> list[TaskInfo]:
+        """Return every active task carrying ``label``."""
+        return [
+            _task_info(task)
+            for page in self._api.get_tasks(label=label, limit=PAGE_LIMIT)
+            for task in page
+        ]
+
+    def completed_tasks(self, label: str, *, days: int) -> list[TaskInfo]:
+        """Return tasks with ``label`` completed in the last ``days`` days."""
+        if days <= 0:
+            return []
+        until = datetime.now(tz=UTC)
+        since = until - timedelta(days=min(days, COMPLETED_WINDOW_MAX_DAYS))
+        pages = self._api.get_completed_tasks_by_completion_date(
+            since=since,
+            until=until,
+            filter_query=f"@{label}",
+            limit=PAGE_LIMIT,
+        )
+        return [_task_info(task) for page in pages for task in page]
+
+    def workspace(self) -> Workspace:
+        """Return every active project and section."""
+        projects: dict[str, str] = {}
+        for page in self._api.get_projects(limit=PAGE_LIMIT):
+            for project in page:
+                projects.setdefault(project.name, project.id)
+        sections: dict[tuple[str, str], str] = {}
+        for page in self._api.get_sections(limit=PAGE_LIMIT):
+            for section in page:
+                sections.setdefault((section.project_id, section.name), section.id)
+        return Workspace(projects=projects, sections=sections)
+
+    def run_commands(self, commands: Iterable[Command]) -> None:
+        """Send commands to the Sync endpoint in batches.
+
+        Raises:
+            TodoistError: The request failed or Todoist rejected a command. Commands in other
+                batches may already have run. Rerunning is safe.
+        """
+        pending = list(commands)
+        errors: list[str] = []
+        for start in range(0, len(pending), SYNC_BATCH_SIZE):
+            batch = pending[start : start + SYNC_BATCH_SIZE]
+            try:
+                response = self._http.post(
+                    SYNC_URL,
+                    headers={"Authorization": f"Bearer {self._token}"},
+                    data={"commands": json.dumps([command.to_json() for command in batch])},
+                )
+                response.raise_for_status()
+                statuses = response.json().get("sync_status", {})
+            except (httpx.HTTPError, ValueError) as error:
+                msg = f"Todoist sync request failed: {error}"
+                raise TodoistError(msg) from error
+            errors.extend(
+                f"{command.type} {command.args}: {statuses.get(command.uuid)}"
+                for command in batch
+                if statuses.get(command.uuid) != "ok"
+            )
+        if errors:
+            msg = "Todoist rejected commands:\n" + "\n".join(errors)
+            raise TodoistError(msg)

@@ -115,6 +115,7 @@
         };
     in
     {
+      packages.${system} = import ./src/pkgs { inherit pkgs pkgs-unstable; };
       nixosConfigurations = builtins.listToAttrs (
         builtins.map mkHost [
           "hagrid"

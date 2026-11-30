@@ -1,0 +1,113 @@
+# Copyright 2026 Kevin French
+"""Tests for the Todoist client. The Todoist HTTP API is faked with httpx.MockTransport."""
+
+from __future__ import annotations
+
+import pytest
+
+from gh_todoist_sync.todoist import SYNC_BATCH_SIZE, Command, TodoistClient, TodoistError
+from tests.conftest import FakeTodoist, api_task
+
+
+def _command(number: int) -> Command:
+    return Command("item_close", {"id": str(number)}, uuid=f"uuid-{number}")
+
+
+def test_active_tasks_queries_by_label_and_maps_fields() -> None:
+    """Active tasks are read through the SDK, filtered by the sync label."""
+    fake = FakeTodoist(tasks=[api_task("t1", "gh-todoist-sync: url", labels=["gh", "mine"])])
+    client = TodoistClient("token", client=fake.client())
+
+    tasks = client.active_tasks("gh")
+
+    assert [(t.id, t.labels, t.description) for t in tasks] == [
+        ("t1", ("gh", "mine"), "gh-todoist-sync: url"),
+    ]
+    assert fake.requests[0].url.params["label"] == "gh"
+
+
+def test_completed_tasks_filters_by_label() -> None:
+    """Completed tasks come from the completion-date endpoint with an @label filter."""
+    fake = FakeTodoist(completed=[api_task("c1", "gh-todoist-sync: url")])
+    client = TodoistClient("token", client=fake.client())
+
+    tasks = client.completed_tasks("gh", days=30)
+
+    assert [t.id for t in tasks] == ["c1"]
+    assert fake.requests[0].url.params["filter_query"] == "@gh"
+
+
+def test_completed_tasks_zero_days_makes_no_request() -> None:
+    """A zero lookback turns the dismiss rule off without calling Todoist."""
+    fake = FakeTodoist()
+    client = TodoistClient("token", client=fake.client())
+
+    tasks = client.completed_tasks("gh", days=0)
+
+    assert tasks == []
+    assert fake.requests == []
+
+
+def test_workspace_maps_projects_and_sections_by_name() -> None:
+    """Names from config resolve to ids through one projects and one sections read."""
+    client = TodoistClient("token", client=FakeTodoist().client())
+
+    workspace = client.workspace()
+
+    assert workspace.projects == {"Work": "p-work"}
+    assert workspace.sections == {("p-work", "WIP"): "s-wip"}
+    assert workspace.section_names() == ["WIP"]
+
+
+def test_run_commands_sends_uuid_and_temp_id_with_bearer_token() -> None:
+    """Commands reach the Sync endpoint in wire format with the caller's uuid."""
+    fake = FakeTodoist()
+    client = TodoistClient("secret-token", client=fake.client())
+    command = Command("item_add", {"content": "x"}, uuid="fixed-uuid", temp_id="tmp")
+
+    client.run_commands([command])
+
+    assert fake.sync_commands() == [
+        {"type": "item_add", "uuid": "fixed-uuid", "args": {"content": "x"}, "temp_id": "tmp"},
+    ]
+    assert fake.requests[0].headers["Authorization"] == "Bearer secret-token"
+
+
+def test_run_commands_splits_large_plans_into_batches() -> None:
+    """More commands than one request allows go out in several requests."""
+    fake = FakeTodoist()
+    client = TodoistClient("token", client=fake.client())
+
+    client.run_commands([_command(n) for n in range(SYNC_BATCH_SIZE + 1)])
+
+    assert len(fake.requests) == 2
+    assert len(fake.sync_commands()) == SYNC_BATCH_SIZE + 1
+
+
+def test_run_commands_rejected_command_raises_with_its_error() -> None:
+    """A command Todoist rejects is reported, not swallowed."""
+    error = {"error_code": 22, "error": "Item not found"}
+    fake = FakeTodoist(sync_status={"uuid-1": error})
+    client = TodoistClient("token", client=fake.client())
+
+    with pytest.raises(TodoistError, match="Item not found"):
+        client.run_commands([_command(1)])
+
+
+def test_run_commands_http_error_raises_todoist_error() -> None:
+    """An HTTP failure becomes TodoistError so the CLI exits non-zero cleanly."""
+    fake = FakeTodoist(sync_http_status=503)
+    client = TodoistClient("token", client=fake.client())
+
+    with pytest.raises(TodoistError, match="request failed"):
+        client.run_commands([_command(1)])
+
+
+def test_run_commands_empty_plan_makes_no_request() -> None:
+    """Nothing to do means no call to Todoist."""
+    fake = FakeTodoist()
+    client = TodoistClient("token", client=fake.client())
+
+    client.run_commands([])
+
+    assert fake.requests == []
