@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from gh_todoist_sync.todoist import SYNC_BATCH_SIZE, Command, TodoistClient, TodoistError
@@ -26,26 +28,30 @@ def test_active_tasks_queries_by_label_and_maps_fields() -> None:
     assert fake.requests[0].url.params["label"] == "gh"
 
 
-def test_completed_tasks_filters_by_label() -> None:
+def test_completed_tasks_filters_by_label_and_keeps_completion_time() -> None:
     """Completed tasks come from the completion-date endpoint with an @label filter."""
-    fake = FakeTodoist(completed=[api_task("c1", "gh-todoist-sync: url")])
+    done = api_task("c1", "gh-todoist-sync: url") | {"completed_at": "2026-11-20T10:00:00.000000Z"}
+    fake = FakeTodoist(completed=[done])
     client = TodoistClient("token", client=fake.client())
 
-    tasks = client.completed_tasks("gh", days=30)
+    tasks = client.completed_tasks("gh")
 
     assert [t.id for t in tasks] == ["c1"]
+    assert tasks[0].completed_at == datetime(2026, 11, 20, 10, tzinfo=UTC)
     assert fake.requests[0].url.params["filter_query"] == "@gh"
 
 
-def test_completed_tasks_zero_days_makes_no_request() -> None:
-    """A zero lookback turns the dismiss rule off without calling Todoist."""
+def test_completed_tasks_asks_for_the_longest_window() -> None:
+    """The window is 89 days, the most Todoist answers, so old completions can be reopened."""
     fake = FakeTodoist()
     client = TodoistClient("token", client=fake.client())
 
-    tasks = client.completed_tasks("gh", days=0)
+    client.completed_tasks("gh")
 
-    assert tasks == []
-    assert fake.requests == []
+    params = fake.requests[0].url.params
+    since = datetime.fromisoformat(params["since"])
+    until = datetime.fromisoformat(params["until"])
+    assert until - since == timedelta(days=89)
 
 
 def test_workspace_maps_projects_and_sections_by_name() -> None:

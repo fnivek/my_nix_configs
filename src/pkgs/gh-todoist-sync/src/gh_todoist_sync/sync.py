@@ -8,6 +8,9 @@ any time computes the same commands. Field ownership:
   managed labels.
 * The user owns: every other label, the project once the task exists, priority, due date,
   description text and comments.
+
+Completion belongs to GitHub by default: a task completed in Todoist while its item is still open
+is reopened. ``completed_lookback_days`` makes Todoist completion a dismissal for that long.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from gh_todoist_sync import report
@@ -178,8 +182,10 @@ def _plan_update(
     workspace: Workspace,
     wanted: Wanted,
     task: TaskInfo,
-    plan: Plan,
-) -> None:
+    *,
+    reopen: bool = False,
+) -> tuple[list[Command], str] | None:
+    """Return the commands and description that bring ``task`` in line, or ``None``."""
     rendered = render_title(wanted.query, wanted.item)
     title = rendered if task.content != rendered else None
     desired = _desired_labels(config, wanted, task.labels)
@@ -188,6 +194,8 @@ def _plan_update(
     move_to = section_id if section_id and section_id != task.section_id else None
 
     commands: list[Command] = []
+    if reopen:
+        commands.append(Command("item_uncomplete", {"id": task.id}, uuid=str(uuid.uuid4())))
     changes: dict[str, object] = {}
     if title is not None:
         changes["content"] = title
@@ -201,41 +209,21 @@ def _plan_update(
         commands.append(
             Command("item_move", {"id": task.id, "section_id": move_to}, uuid=str(uuid.uuid4())),
         )
-    if commands:
-        plan.add(
-            commands,
-            report.describe_update(
-                workspace,
-                task,
-                url=wanted.item.url,
-                title=title,
-                labels=labels,
-                section_id=move_to,
-            ),
-        )
+    if not commands:
+        return None
+    return commands, report.describe_update(
+        workspace,
+        task,
+        url=wanted.item.url,
+        title=title,
+        labels=labels,
+        section_id=move_to,
+        reopened=reopen,
+    )
 
 
-def build_plan(
-    config: Config,
-    workspace: Workspace,
-    wanted: dict[str, Wanted],
-    active: Iterable[TaskInfo],
-    completed: Iterable[TaskInfo],
-) -> Plan:
-    """Return the commands that make Todoist match GitHub.
-
-    Args:
-        config: Sync configuration.
-        workspace: Todoist projects and sections.
-        wanted: Open GitHub items by URL.
-        active: Active Todoist tasks carrying the sync label.
-        completed: Recently completed Todoist tasks carrying the sync label. Their items are
-            not recreated: completing a task in Todoist dismisses it.
-
-    Returns:
-        The plan. It is empty when Todoist already matches.
-    """
-    plan = Plan()
+def _active_by_key(active: Iterable[TaskInfo], plan: Plan) -> dict[str, TaskInfo]:
+    """Index active tasks by GitHub URL, warning about duplicates."""
     by_key: dict[str, TaskInfo] = {}
     for task in active:
         key = task_key(task.description)
@@ -245,14 +233,71 @@ def build_plan(
             plan.warnings.append(f"Two active tasks for {key}: {by_key[key].id} and {task.id}")
             continue
         by_key[key] = task
-    dismissed = {key for task in completed if (key := task_key(task.description))}
+    return by_key
+
+
+def _latest_completed(completed: Iterable[TaskInfo]) -> dict[str, TaskInfo]:
+    """Return the most recently completed task per GitHub URL."""
+    oldest = datetime.min.replace(tzinfo=UTC)
+    latest: dict[str, TaskInfo] = {}
+    for task in completed:
+        key = task_key(task.description)
+        if key is None:
+            continue
+        current = latest.get(key)
+        if current is None or (task.completed_at or oldest) > (current.completed_at or oldest):
+            latest[key] = task
+    return latest
+
+
+def _dismissed(config: Config, task: TaskInfo, now: datetime) -> bool:
+    """Whether completing ``task`` in Todoist still counts as dismissing it."""
+    if config.completed_lookback_days == 0 or task.completed_at is None:
+        return False
+    return task.completed_at >= now - timedelta(days=config.completed_lookback_days)
+
+
+def build_plan(  # noqa: PLR0913 - every input is a distinct piece of state
+    config: Config,
+    workspace: Workspace,
+    wanted: dict[str, Wanted],
+    active: Iterable[TaskInfo],
+    completed: Iterable[TaskInfo],
+    *,
+    now: datetime | None = None,
+) -> Plan:
+    """Return the commands that make Todoist match GitHub.
+
+    Args:
+        config: Sync configuration.
+        workspace: Todoist projects and sections.
+        wanted: Open GitHub items by URL.
+        active: Active Todoist tasks carrying the sync label.
+        completed: Completed Todoist tasks carrying the sync label. One whose item is still
+            wanted is reopened, unless it was completed within ``completed_lookback_days``.
+        now: Current time, for the dismissal window. Defaults to the clock.
+
+    Returns:
+        The plan. It is empty when Todoist already matches.
+    """
+    now = now or datetime.now(tz=UTC)
+    plan = Plan()
+    by_key = _active_by_key(active, plan)
+    done = _latest_completed(completed)
 
     for url, entry in wanted.items():
         task = by_key.get(url)
+        finished = done.get(url)
+        change = None
         if task is not None:
-            _plan_update(config, workspace, entry, task, plan)
-        elif url not in dismissed:
+            change = _plan_update(config, workspace, entry, task)
+        elif finished is None:
             _plan_create(config, workspace, entry, plan)
+        elif not _dismissed(config, finished, now):
+            # Still open on GitHub, so GitHub has the last word: bring the task back.
+            change = _plan_update(config, workspace, entry, finished, reopen=True)
+        if change is not None:
+            plan.add(*change)
 
     for url, task in by_key.items():
         if url not in wanted:
@@ -296,7 +341,7 @@ def run_sync(
         todoist.workspace(),
         wanted,
         todoist.active_tasks(config.sync_label),
-        todoist.completed_tasks(config.sync_label, days=config.completed_lookback_days),
+        todoist.completed_tasks(config.sync_label),
     )
     for warning in plan.warnings:
         logger.warning(warning)

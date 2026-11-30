@@ -15,6 +15,7 @@ from gh_todoist_sync.config import (
     ANY_STATUS,
     CONFIG_FILE_NAME,
     DEFAULT_QUERIES,
+    NO_STATUS,
     Config,
     ConfigError,
     QueryConfig,
@@ -164,6 +165,26 @@ def _map_projects(
     return mapping
 
 
+def _status_keys(discovered: set[str], current: dict[str, str]) -> list[str]:
+    """Return the statuses to ask about, once each ignoring case, then the two special keys.
+
+    A status already in the table keeps its spelling.
+    """
+    keys: dict[str, str] = {}
+    for status in [*current, *sorted(discovered)]:
+        if status not in {NO_STATUS, ANY_STATUS}:
+            keys.setdefault(status.casefold(), status)
+    return [*sorted(keys.values(), key=str.casefold), NO_STATUS, ANY_STATUS]
+
+
+def _describe_status(status: str) -> str:
+    if status == NO_STATUS:
+        return "items on no project board"
+    if status == ANY_STATUS:
+        return "any other status"
+    return f"status '{status}'"
+
+
 def _map_sections(
     statuses: list[str],
     current: dict[str, str],
@@ -173,9 +194,8 @@ def _map_sections(
 ) -> dict[str, str]:
     mapping: dict[str, str] = {}
     for status in statuses:
-        what = "any other status or no board" if status == ANY_STATUS else f"status '{status}'"
         section = click.prompt(
-            f"[{scope}] Section for {what} ('{NO_SECTION}' for none)",
+            f"[{scope}] Section for {_describe_status(status)} ('{NO_SECTION}' for none)",
             default=current.get(status, status if status in known else NO_SECTION),
         ).strip()
         if section and section != NO_SECTION:
@@ -187,7 +207,7 @@ def _map_query_sections(results: Results, known: list[str]) -> tuple[QueryConfig
     """Ask, per search, for sections that override the global table."""
     click.echo(
         "\nA search can have its own sections, checked before the global ones. "
-        f"'{ANY_STATUS}' covers every other status and items on no board.",
+        "Statuses match ignoring case.",
     )
     queries: list[QueryConfig] = []
     for query, items in results:
@@ -197,9 +217,8 @@ def _map_query_sections(results: Results, known: list[str]) -> tuple[QueryConfig
         ):
             queries.append(dataclasses.replace(query, status_sections={}))
             continue
-        statuses = sorted((_statuses(items) | set(query.status_sections)) - {ANY_STATUS})
         sections = _map_sections(
-            [*statuses, ANY_STATUS],
+            _status_keys(_statuses(items), query.status_sections),
             query.status_sections,
             known,
             scope=query.name,
@@ -279,7 +298,7 @@ def setup(ctx: click.Context) -> None:
             projects,
         ),
         status_sections=_map_sections(
-            sorted(_statuses(items) | set(config.status_sections)),
+            _status_keys(_statuses(items), config.status_sections),
             config.status_sections,
             known,
             scope="all searches",

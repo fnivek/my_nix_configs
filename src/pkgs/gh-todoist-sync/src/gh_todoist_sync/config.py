@@ -24,8 +24,12 @@ TOKEN_FILE_MODE = 0o600
 
 DEFAULT_SYNC_LABEL = "gh"
 DEFAULT_STATUS_FIELD = "Status"
-DEFAULT_COMPLETED_LOOKBACK_DAYS = 30
-# Status key that matches every status not listed, and items on no project board.
+DEFAULT_COMPLETED_LOOKBACK_DAYS = 0
+# Todoist answers completed-task queries for at most this many days at once.
+MAX_COMPLETED_LOOKBACK_DAYS = 89
+# Status key for items on no project board, or with the status field unset.
+NO_STATUS = "(no status)"
+# Status key that matches every status not listed, and no status when NO_STATUS is not listed.
 ANY_STATUS = "*"
 
 
@@ -44,7 +48,8 @@ class QueryConfig:
             ``{number}``, ``{title}``, ``{url}`` and ``{kind}`` (``PR`` or ``Issue``).
         labels: Todoist labels the sync owns and applies to tasks from this query.
         status_sections: GitHub status to Todoist section for this query only. Checked before
-            the global table. The ``"*"`` key matches any other status and no status.
+            the global table. Keys match case-insensitively. ``"(no status)"`` matches items on
+            no project board, ``"*"`` matches anything else.
     """
 
     name: str
@@ -82,12 +87,20 @@ DEFAULT_QUERIES: tuple[QueryConfig, ...] = (
         status_sections={ANY_STATUS: "WIP"},
     ),
     QueryConfig(
+        name="drafts",
+        search=f"{_MY_OPEN_PRS} draft:true",
+        title=f"Finish draft {_PR_LINKS}",
+        labels=("gh_draft",),
+        status_sections={ANY_STATUS: "WIP"},
+    ),
+    QueryConfig(
         name="review",
         search="is:open is:pr archived:false review-requested:@me",
         title=f"Review {_PR_LINKS}",
         labels=("gh_review",),
-        # A review is only actionable once the PR is in review. Until then it waits on others.
-        status_sections={"In Review": "WIP", ANY_STATUS: "Blocked"},
+        # A review is actionable once the PR is in review, or when it is on no board (the
+        # request itself says it is ready). Any other status means it still waits on others.
+        status_sections={"In Review": "WIP", NO_STATUS: "WIP", ANY_STATUS: "Blocked"},
     ),
     QueryConfig(
         name="assigned",
@@ -102,7 +115,16 @@ DEFAULT_QUERIES: tuple[QueryConfig, ...] = (
         search=_MY_OPEN_PRS,
         title=_PR_LINKS,
         labels=("gh_authored",),
-        status_sections={"In Review": "Blocked"},
+        # A PR's author owns it. Ready for review and on no board, it waits on reviewers.
+        status_sections={"In Review": "Blocked", NO_STATUS: "Blocked"},
+    ),
+    QueryConfig(
+        name="no_project",
+        search="is:open archived:false no:project",
+        title="Add a project to [{repo}]({repo_url}) [{kind}#{number} {title}]({url})",
+        labels=("gh_no_project",),
+        # On no board there is no status, so these wait in Backlog until triaged.
+        status_sections={NO_STATUS: "Backlog", ANY_STATUS: "Backlog"},
     ),
 )
 
@@ -117,13 +139,14 @@ class Config:
         sync_label: Label that marks a task as owned by this tool.
         status_field: Name of the GitHub Projects single select field to read.
         use_projects: Read GitHub Projects fields. Turn off for servers without Projects.
-        completed_lookback_days: Tasks completed in Todoist within this window are not
-            recreated while the GitHub item still matches a query.
+        completed_lookback_days: How long completing a task in Todoist dismisses it while the
+            GitHub item still matches a search. ``0`` (the default) means only GitHub decides:
+            a task completed in Todoist is reopened while its item is still open. Up to 89.
         queries: Searches to run, in priority order. An item matching several uses the first.
         repo_projects: ``owner/repo`` to Todoist project name.
         github_projects: GitHub project title to Todoist project name. Wins over repo_projects.
         status_sections: GitHub status value to Todoist section name, for every query. A
-            query's own table wins over this one.
+            query's own table wins over this one. Same keys as a query's table.
     """
 
     github_host: str
@@ -148,15 +171,17 @@ class Config:
     def section_for(self, query: QueryConfig, status: str | None) -> str | None:
         """Return the Todoist section name for an item of ``query`` with ``status``.
 
-        Lookup order: the query's exact status, the query's ``"*"``, the global exact status,
-        the global ``"*"``. ``None`` means no mapping, so the section is left alone.
+        Lookup order, first in the query's table and then in the global one: the status itself
+        (ignoring case), ``"(no status)"`` when the item has no status, then ``"*"``. ``None``
+        means no mapping, so the section is left alone.
         """
-        tables = (query.status_sections, self.status_sections)
-        for table in tables:
-            if status is not None and status in table:
-                return table[status]
-            if ANY_STATUS in table:
-                return table[ANY_STATUS]
+        for table in (query.status_sections, self.status_sections):
+            folded = {key.casefold(): section for key, section in table.items()}
+            key = status.casefold() if status else NO_STATUS
+            if key in folded:
+                return folded[key]
+            if ANY_STATUS in folded:
+                return folded[ANY_STATUS]
         return None
 
 
@@ -219,8 +244,14 @@ def config_from_dict(data: dict[str, Any]) -> Config:
         msg = "'default_project' must be a string"
         raise ConfigError(msg)
     lookback = data.get("completed_lookback_days", DEFAULT_COMPLETED_LOOKBACK_DAYS)
-    if not isinstance(lookback, int) or isinstance(lookback, bool) or lookback < 0:
-        msg = "'completed_lookback_days' must be a non-negative integer"
+    if (
+        not isinstance(lookback, int)
+        or isinstance(lookback, bool)
+        or not 0 <= lookback <= MAX_COMPLETED_LOOKBACK_DAYS
+    ):
+        msg = (
+            f"'completed_lookback_days' must be an integer from 0 to {MAX_COMPLETED_LOOKBACK_DAYS}"
+        )
         raise ConfigError(msg)
     use_projects = data.get("use_projects", True)
     if not isinstance(use_projects, bool):

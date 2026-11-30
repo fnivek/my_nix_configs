@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import uuid
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 import pytest
@@ -267,14 +268,93 @@ def test_build_plan_item_gone_from_github_closes_task(
     assert [(c.type, c.args) for c in plan.commands] == [("item_close", {"id": "t1"})]
 
 
-def test_build_plan_completed_in_todoist_is_not_recreated(
+NOW = datetime(2026, 11, 30, 12, tzinfo=UTC)
+
+
+def _done(days_ago: int, task_id: str = "t1", *, section_id: str | None = None) -> TaskInfo:
+    """Return the default item's task, completed ``days_ago`` days before NOW."""
+    return dataclasses.replace(
+        make_task(task_id, content=TITLE, project_id="p-robot", section_id=section_id),
+        completed_at=NOW - timedelta(days=days_ago),
+    )
+
+
+def test_build_plan_lookback_zero_reopens_task_completed_in_todoist(
     config: Config,
     workspace: Workspace,
 ) -> None:
-    """Completing a task in Todoist dismisses it while the item still matches."""
+    """By default GitHub decides done: a task checked off in Todoist comes back."""
     wanted = wanted_items([(REVIEW, [make_item()])])
 
-    plan = build_plan(config, workspace, wanted, [], [make_task()])
+    plan = build_plan(config, workspace, wanted, [], [_done(1)], now=NOW)
+
+    assert [(c.type, c.args) for c in plan.commands] == [("item_uncomplete", {"id": "t1"})]
+    assert plan.changes[0].startswith(f"REOPEN  {TITLE}\n")
+
+
+def test_build_plan_reopen_also_applies_github_changes(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """A reopened task is brought up to date in the same change."""
+    item = make_item(projects=(ProjectStatus("Board", "Blocked"),))
+    wanted = wanted_items([(REVIEW, [item])])
+
+    plan = build_plan(config, workspace, wanted, [], [_done(1, section_id="s-robot-wip")], now=NOW)
+
+    assert [c.type for c in plan.commands] == ["item_uncomplete", "item_move"]
+    assert len(plan.changes) == 1
+
+
+@pytest.mark.parametrize(("days_ago", "reopened"), [(1, False), (6, False), (8, True)])
+def test_build_plan_lookback_window_dismisses_only_recent_completions(
+    config: Config,
+    workspace: Workspace,
+    days_ago: int,
+    *,
+    reopened: bool,
+) -> None:
+    """With a 7 day lookback, a completion inside the window dismisses, an older one reopens."""
+    config = dataclasses.replace(config, completed_lookback_days=7)
+    wanted = wanted_items([(REVIEW, [make_item()])])
+
+    plan = build_plan(config, workspace, wanted, [], [_done(days_ago)], now=NOW)
+
+    assert bool(plan.commands) is reopened
+
+
+def test_build_plan_reopens_the_most_recently_completed_task(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """When an item was completed twice, the newest task is the one reopened."""
+    wanted = wanted_items([(REVIEW, [make_item()])])
+    older, newer = _done(20, "old"), _done(2, "new")
+
+    plan = build_plan(config, workspace, wanted, [], [older, newer], now=NOW)
+
+    assert plan.commands[0].args == {"id": "new"}
+
+
+def test_build_plan_active_task_wins_over_completed_copy(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """An item with both an active and a completed task only updates the active one."""
+    wanted = wanted_items([(REVIEW, [make_item()])])
+    active = make_task("live", content=TITLE)
+
+    plan = build_plan(config, workspace, wanted, [active], [_done(1, "dead")], now=NOW)
+
+    assert plan.commands == []
+
+
+def test_build_plan_completed_task_for_closed_item_stays_done(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """Nothing reopens when GitHub agrees the item is done."""
+    plan = build_plan(config, workspace, {}, [], [_done(1)], now=NOW)
 
     assert plan.commands == []
 
@@ -368,7 +448,7 @@ def test_run_sync_sends_plan_and_reads_with_configured_label(
 
     todoist.run_commands.assert_called_once_with(plan.commands)
     todoist.active_tasks.assert_called_once_with("gh")
-    todoist.completed_tasks.assert_called_once_with("gh", days=30)
+    todoist.completed_tasks.assert_called_once_with("gh")
 
 
 GATED_REVIEW = QueryConfig(

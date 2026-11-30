@@ -16,14 +16,14 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from todoist_api_python.api import TodoistAPI
 
+from gh_todoist_sync.config import MAX_COMPLETED_LOOKBACK_DAYS
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
 SYNC_URL = "https://api.todoist.com/api/v1/sync"
 SYNC_BATCH_SIZE = 100
 SYNC_TIMEOUT_SECONDS = 60.0
-# Todoist answers completed-task queries for at most this many days at once.
-COMPLETED_WINDOW_MAX_DAYS = 89
 PAGE_LIMIT = 200
 INBOX_NAME = "Inbox"
 NO_SECTION_NAME = "(no section)"
@@ -44,6 +44,7 @@ class TaskInfo:
         project_id: Project the task is in now.
         section_id: Section the task is in now, if any.
         labels: Labels on the task.
+        completed_at: When it was completed, for completed tasks.
     """
 
     id: str
@@ -52,6 +53,7 @@ class TaskInfo:
     project_id: str
     section_id: str | None
     labels: tuple[str, ...]
+    completed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -117,6 +119,7 @@ def _task_info(task: Any) -> TaskInfo:  # noqa: ANN401 - SDK Task model
         project_id=task.project_id,
         section_id=task.section_id,
         labels=tuple(task.labels or ()),
+        completed_at=task.completed_at,
     )
 
 
@@ -142,12 +145,10 @@ class TodoistClient:
             for task in page
         ]
 
-    def completed_tasks(self, label: str, *, days: int) -> list[TaskInfo]:
-        """Return tasks with ``label`` completed in the last ``days`` days."""
-        if days <= 0:
-            return []
+    def completed_tasks(self, label: str) -> list[TaskInfo]:
+        """Return tasks with ``label`` completed in the longest window Todoist allows."""
         until = datetime.now(tz=UTC)
-        since = until - timedelta(days=min(days, COMPLETED_WINDOW_MAX_DAYS))
+        since = until - timedelta(days=MAX_COMPLETED_LOOKBACK_DAYS)
         pages = self._api.get_completed_tasks_by_completion_date(
             since=since,
             until=until,

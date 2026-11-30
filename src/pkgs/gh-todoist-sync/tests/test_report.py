@@ -102,6 +102,28 @@ def test_describe_update_section_only_keeps_current_title() -> None:
     )
 
 
+def test_describe_update_reopened_shows_where_and_why() -> None:
+    """A reopened task says where it is and that GitHub still has it open."""
+    task = make_task(content="Review PR#5", project_id="p-robot", section_id="s-wip")
+
+    text = describe_update(
+        WORKSPACE,
+        task,
+        url=URL,
+        title=None,
+        labels=None,
+        section_id=None,
+        reopened=True,
+    )
+
+    assert text == (
+        "REOPEN  Review PR#5\n"
+        f"        {URL}\n"
+        "        project: Robot | section: WIP\n"
+        "        reason: completed in Todoist but still open on GitHub. Finish it on GitHub."
+    )
+
+
 def test_describe_done_shows_where_the_task_was_and_why() -> None:
     """Completing says which task, where it lived and the reason."""
     task = make_task(content="Review PR#5", project_id="p-robot", section_id="s-wip")

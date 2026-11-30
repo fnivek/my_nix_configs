@@ -51,7 +51,7 @@ def test_minimal_config_uses_defaults() -> None:
 
     assert config.queries == DEFAULT_QUERIES
     assert config.default_project is None
-    assert config.completed_lookback_days == 30
+    assert config.completed_lookback_days == 0
 
 
 def test_managed_labels_are_sync_label_plus_query_labels() -> None:
@@ -71,6 +71,7 @@ def test_managed_labels_are_sync_label_plus_query_labels() -> None:
         {"github_host": "h", "default_project": 3},
         {"github_host": "h", "completed_lookback_days": -1},
         {"github_host": "h", "completed_lookback_days": True},
+        {"github_host": "h", "completed_lookback_days": 90},
         {"github_host": "h", "use_projects": "yes"},
         {"github_host": "h", "repo_projects": {"a/b": 1}},
         {"github_host": "h", "queries": ["not a table"]},
@@ -239,9 +240,11 @@ def test_default_queries_put_narrow_searches_before_broad_ones() -> None:
         "changes_requested",
         "ci_failing",
         "approved",
+        "drafts",
         "review",
         "assigned",
         "authored",
+        "no_project",
     ]
 
 
@@ -252,8 +255,10 @@ def test_default_queries_put_narrow_searches_before_broad_ones() -> None:
         ("ci_failing", "status:failure"),
         ("approved", "review:approved"),
         ("review", "review-requested:@me"),
+        ("drafts", "draft:true"),
         ("assigned", "assignee:@me"),
         ("authored", "author:@me"),
+        ("no_project", "no:project"),
     ],
 )
 def test_default_queries_use_github_qualifiers(name: str, qualifier: str) -> None:
@@ -263,11 +268,21 @@ def test_default_queries_use_github_qualifiers(name: str, qualifier: str) -> Non
     assert qualifier in query.search.split()
 
 
-def test_default_review_query_is_blocked_unless_in_review() -> None:
-    """The built-in review search encodes the review gate."""
+def test_default_review_query_is_blocked_unless_in_review_or_on_no_board() -> None:
+    """The built-in review search encodes the review gate, with no board meaning ready."""
     review = next(query for query in DEFAULT_QUERIES if query.name == "review")
 
-    assert review.status_sections == {"In Review": "WIP", "*": "Blocked"}
+    assert review.status_sections == {"In Review": "WIP", "(no status)": "WIP", "*": "Blocked"}
+
+
+def test_default_no_project_query_waits_in_backlog() -> None:
+    """Items on no board get a triage task in Backlog."""
+    query = next(query for query in DEFAULT_QUERIES if query.name == "no_project")
+    config = Config(github_host="h")
+
+    section = config.section_for(query, None)
+
+    assert section == "Backlog"
 
 
 def test_query_status_sections_round_trip(tmp_path: Path) -> None:
@@ -289,3 +304,53 @@ def test_query_status_sections_wrong_type_raises_config_error() -> None:
 
     with pytest.raises(ConfigError, match=r"queries\[0\]"):
         config_from_dict(data)
+
+
+NO_BOARD_REVIEW = QueryConfig(
+    name="review",
+    search="review-requested:@me",
+    title="t",
+    status_sections={"In review": "WIP", "(no status)": "WIP", "*": "Blocked"},
+)
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (None, "WIP"),
+        ("", "WIP"),
+        ("In review", "WIP"),
+        ("IN REVIEW", "WIP"),
+        ("In Review", "WIP"),
+        ("Backlog", "Blocked"),
+    ],
+)
+def test_section_for_no_status_key_and_case_insensitive_match(
+    status: str | None,
+    expected: str,
+) -> None:
+    """'(no status)' catches items on no board before '*', and status case does not matter."""
+    config = Config(github_host="h")
+
+    section = config.section_for(NO_BOARD_REVIEW, status)
+
+    assert section == expected
+
+
+def test_section_for_global_no_status_used_when_query_has_none() -> None:
+    """The global table's '(no status)' applies after the query's table misses."""
+    config = Config(github_host="h", status_sections={"(no status)": "Inbox-ish"})
+
+    section = config.section_for(MINE, None)
+
+    assert section == "Inbox-ish"
+
+
+def test_section_for_query_star_wins_over_global_no_status() -> None:
+    """The query's table is exhausted, '*' included, before the global table is read."""
+    query = QueryConfig(name="q", search="s", title="t", status_sections={"*": "WIP"})
+    config = Config(github_host="h", status_sections={"(no status)": "Backlog"})
+
+    section = config.section_for(query, None)
+
+    assert section == "WIP"

@@ -52,14 +52,18 @@ UPDATE  Address review on acme/robot PR#7 Add encoder
         title: acme/robot PR#7 Add encoder -> Address review on acme/robot PR#7 Add encoder
         labels: state_waiting, gh, gh_authored -> state_waiting, gh, gh_changes_requested
         section: Blocked -> WIP (project Robot)
+REOPEN  acme/robot PR#9 Add limits
+        https://github.example.com/acme/robot/pull/9
+        project: Robot | section: WIP
+        reason: completed in Todoist but still open on GitHub. Finish it on GitHub.
 DONE    Review acme/arm PR#3 Calibrate arm
         https://github.example.com/acme/arm/pull/3
         project: Robot | section: WIP
         reason: no longer matches any search (closed, merged, reviewed or unassigned)
-Dry run: 3 change(s) planned. Nothing was sent to Todoist.
+Dry run: 4 change(s) planned. Nothing was sent to Todoist.
 ```
 
-A real run ends with `3 change(s) applied to Todoist.` instead, and a run with nothing to do
+A real run ends with `4 change(s) applied to Todoist.` instead, and a run with nothing to do
 prints `No changes. Todoist already matches GitHub.` The timer's runs land in the journal.
 
 ## Where things live
@@ -83,9 +87,14 @@ it matches):
 | `changes_requested` | your open PRs with `review:changes_requested` | Address review on | WIP |
 | `ci_failing` | your open PRs with `status:failure` | Fix CI on | WIP |
 | `approved` | your open PRs with `review:approved` | Merge | WIP |
-| `review` | open PRs with `review-requested:@me`, including your teams | Review | WIP when `In Review`, else Blocked |
+| `drafts` | your open PRs with `draft:true` | Finish draft | WIP |
+| `review` | open PRs with `review-requested:@me`, including your teams | Review | WIP when `In Review` or on no board, else Blocked |
 | `assigned` | open issues and PRs with `assignee:@me` | (repo and number) | Blocked when `In Review`, else global |
-| `authored` | your other open PRs | (repo and number) | Blocked when `In Review`, else global |
+| `authored` | your other open PRs (a PR's author owns it) | (repo and number) | Blocked when `In Review` or on no board, else global |
+| `no_project` | open issues and PRs with `no:project` | Add a project to | Backlog |
+
+Issues you wrote are not included: writing an issue does not make it yours. Searches that
+depend on your role (for example triage of unassigned work) go in `config.toml`.
 
 Each search adds its own label (`gh_review`, `gh_ci_failing`, ...) so Todoist filters can tell
 them apart. When an item moves from one search to another, for example a reviewer requests
@@ -93,12 +102,13 @@ changes on your PR, the task's title, label and section follow.
 
 ## Sections
 
-A task's section comes from the GitHub project status, looked up in this order:
+A task's section comes from the `Status` field of the GitHub project the item is on. An item on
+no project board, or with the field unset, has no status. The lookup, first in the search's own
+table and then in the global `[status_sections]` table:
 
-1. the search's own table, exact status,
-2. the search's own `"*"` entry, which covers every other status and items on no board,
-3. the global `[status_sections]` table, exact status,
-4. the global `"*"` entry.
+1. the status itself, ignoring case (`In review` matches `In Review`),
+2. `"(no status)"`, only for items with no status,
+3. `"*"`, which matches anything left.
 
 If none match, or the task's current project has no section with that name, the section is left
 alone. This is how a review is Blocked until the PR is `In Review`, while your own PR in review
@@ -112,7 +122,7 @@ described on the `Config` and `QueryConfig` classes in `src/gh_todoist_sync/conf
 ```toml
 github_host = "github.example.com"
 default_project = "Work"            # unmapped items; leave out for the Inbox
-completed_lookback_days = 30        # how long completing a task dismisses it
+completed_lookback_days = 0         # 0: only GitHub decides done (see below)
 
 [repo_projects]                     # owner/repo -> Todoist project
 "acme/robot" = "Robot"
@@ -133,7 +143,8 @@ labels = ["gh_review"]
 
 [queries.status_sections]           # this search only, checked before the global table
 "In Review" = "WIP"
-"*" = "Blocked"                     # any other status, or not on a board
+"(no status)" = "WIP"               # on no project board
+"*" = "Blocked"                     # any other status
 ```
 
 Title placeholders: `{repo}`, `{repo_url}`, `{number}`, `{title}`, `{url}`, `{kind}` (`PR` or
@@ -151,8 +162,9 @@ Title placeholders: `{repo}`, `{repo_url}`, `{number}`, `{title}`, `{url}`, `{ki
 - **Sections.** See [Sections](#sections). The section is looked up by name in the project the
   task is in now.
 - **Done.** When an item is closed, merged or no longer matches a search, its task is completed.
-  Completing a task yourself dismisses it until `completed_lookback_days` pass. Uncomplete it to
-  bring it back.
+  GitHub decides done: a task you check off in Todoist while its item is still open is reopened
+  on the next run (`REOPEN` in the report). Set `completed_lookback_days` (1 to 89) to make
+  checking off a task in Todoist dismiss it for that many days instead.
 - **Several machines.** Creates carry a fixed Todoist command uuid per GitHub item, and Todoist
   runs a uuid only once, so two machines never make duplicates. Other changes write the same
   values from either machine. The timer adds up to 2 minutes of random delay.

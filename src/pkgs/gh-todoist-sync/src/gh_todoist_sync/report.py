@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 INDENT = " " * 8
 NONE_TEXT = "(none)"
 DONE_REASON = "no longer matches any search (closed, merged, reviewed or unassigned)"
+REOPEN_REASON = "completed in Todoist but still open on GitHub. Finish it on GitHub."
 _MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 
@@ -63,9 +64,18 @@ def describe_update(  # noqa: PLR0913 - before and after of each changed propert
     title: str | None,
     labels: Sequence[str] | None,
     section_id: str | None,
+    reopened: bool = False,
 ) -> str:
-    """Describe the changes to an existing task. ``None`` means that property is unchanged."""
+    """Describe the changes to an existing task. ``None`` means that property is unchanged.
+
+    A reopened task also shows where it is and why it came back.
+    """
     details: list[str] = []
+    if reopened:
+        details.append(
+            f"project: {workspace.project_name(task.project_id)} | "
+            f"section: {workspace.section_name(task.section_id)}",
+        )
     if title is not None:
         details.append(f"title: {plain(task.content)} -> {plain(title)}")
     if labels is not None:
@@ -76,7 +86,9 @@ def describe_update(  # noqa: PLR0913 - before and after of each changed propert
             f"{workspace.section_name(section_id)} "
             f"(project {workspace.project_name(task.project_id)})",
         )
-    return _block("UPDATE", title or task.content, url, details)
+    if reopened:
+        details.append(f"reason: {REOPEN_REASON}")
+    return _block("REOPEN" if reopened else "UPDATE", title or task.content, url, details)
 
 
 def describe_done(workspace: Workspace, task: TaskInfo, *, url: str) -> str:
