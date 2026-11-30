@@ -79,6 +79,35 @@ def sync(ctx: click.Context, *, dry_run: bool) -> None:
     click.echo(report.summary(len(plan.changes), dry_run=dry_run))
 
 
+def _load(ctx: click.Context) -> Config:
+    try:
+        return load_config(_config_dir(ctx) / CONFIG_FILE_NAME)
+    except ConfigError as error:
+        raise click.ClickException(str(error)) from error
+
+
+@main.command()
+@click.pass_context
+def sections(ctx: click.Context) -> None:
+    """Print each search's priority, query and the section every status goes to.
+
+    Reads only config.toml: no GitHub or Todoist calls. Searches run top to bottom and an item
+    takes the first one it matches. '-' means the section is left alone.
+    """
+    click.echo(report.sections_table(_load(ctx)))
+
+
+@main.command()
+@click.pass_context
+def projects(ctx: click.Context) -> None:
+    """Print which Todoist project new tasks go to, in the order the rules are tried.
+
+    Reads only config.toml. A GitHub project mapping wins over a repository mapping, which wins
+    over the default. The project applies when a task is created. Moving it later is yours.
+    """
+    click.echo(report.projects_table(_load(ctx)))
+
+
 def _choose(prompt: str, options: list[str], current: str | None, *, none_label: str) -> str | None:
     """Ask for one of ``options`` by number. 0 picks ``none_label``, meaning no value."""
     click.echo(f"\n{prompt}")

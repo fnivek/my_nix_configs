@@ -34,6 +34,8 @@ Two machines with different mappings would keep undoing each other's section mov
 | `gh-todoist-sync sync` | Bring Todoist in line with GitHub once (what the timer runs) |
 | `gh-todoist-sync sync --dry-run` | Print the changes without making them |
 | `gh-todoist-sync setup` | Create or update the configuration interactively |
+| `gh-todoist-sync sections` | Each search's priority, query and section per status (reads only `config.toml`) |
+| `gh-todoist-sync projects` | Which Todoist project new tasks go to, rules in the order tried (reads only `config.toml`) |
 | `gh-todoist-sync --help` | Every option |
 | `systemctl --user list-timers gh-todoist-sync` | When it runs next |
 | `journalctl --user -u gh-todoist-sync` | What each run did |
@@ -111,7 +113,16 @@ table and then in the global `[status_sections]` table:
 3. `"*"`, which matches anything left.
 
 If none match, or the task's current project has no section with that name, the section is left
-alone. This is how a review is Blocked until the PR is `In Review`, while your own PR in review
+alone. `gh-todoist-sync sections` prints the result for every search and status:
+
+```
+#  search   query                                              In review  (no status)  other
+-  -------  -------------------------------------------------  ---------  -----------  -------
+1  review   is:open is:pr archived:false review-requested:@me  WIP        WIP          Blocked
+2  authored is:open is:pr archived:false author:@me            Blocked    Blocked      -
+```
+
+`other` is what a status no table names gets, and `-` means the section is left alone. This is how a review is Blocked until the PR is `In Review`, while your own PR in review
 is Blocked waiting on reviewers.
 
 ## Configuration

@@ -91,6 +91,15 @@ def test_load_config_missing_file_tells_user_to_run_setup(tmp_path: Path) -> Non
         load_config(tmp_path / "config.toml")
 
 
+def test_load_config_unreadable_path_raises_config_error(tmp_path: Path) -> None:
+    """A path that cannot be read (here a directory) is a config error, not a traceback."""
+    path = tmp_path / "config.toml"
+    path.mkdir()
+
+    with pytest.raises(ConfigError, match="Cannot read"):
+        load_config(path)
+
+
 def test_load_config_invalid_toml_raises_config_error(tmp_path: Path) -> None:
     """A hand-edit typo is reported as a config problem."""
     path = tmp_path / "config.toml"

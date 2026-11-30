@@ -10,9 +10,13 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from gh_todoist_sync.config import ANY_STATUS, NO_STATUS
+from gh_todoist_sync.todoist import INBOX_NAME
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from gh_todoist_sync.config import Config
     from gh_todoist_sync.todoist import TaskInfo, Workspace
 
 INDENT = " " * 8
@@ -107,3 +111,69 @@ def summary(count: int, *, dry_run: bool) -> str:
     if dry_run:
         return f"Dry run: {count} change(s) planned. Nothing was sent to Todoist."
     return f"{count} change(s) applied to Todoist."
+
+
+# A status no table names, to show what "*" (or nothing) gives.
+_UNLISTED_STATUS = "\x00unlisted"
+OTHER_COLUMN = "other"
+LEFT_ALONE = "-"
+
+
+def _table_statuses(config: Config) -> list[str]:
+    """Return every status named in any table, once ignoring case, in first-seen order."""
+    seen: dict[str, str] = {}
+    tables = [config.status_sections, *(query.status_sections for query in config.queries)]
+    for table in tables:
+        for status in table:
+            if status not in {NO_STATUS, ANY_STATUS}:
+                seen.setdefault(status.casefold(), status)
+    return list(seen.values())
+
+
+def sections_table(config: Config) -> str:
+    """Return a table of each search's priority, name, query and section per status.
+
+    Every cell comes from :meth:`Config.section_for`, so the table is exactly what a sync does.
+    ``-`` means the section is left alone.
+    """
+    statuses = _table_statuses(config)
+    header = ["#", "search", "query", *statuses, NO_STATUS, OTHER_COLUMN]
+    rows = [header]
+    for priority, query in enumerate(config.queries, start=1):
+        cells = [
+            config.section_for(query, status) for status in [*statuses, None, _UNLISTED_STATUS]
+        ]
+        rows.append(
+            [str(priority), query.name, query.search, *(cell or LEFT_ALONE for cell in cells)],
+        )
+    return _render(rows)
+
+
+def _render(rows: list[list[str]]) -> str:
+    """Return rows as aligned columns, the first row a header underlined with dashes."""
+    widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
+    lines = [
+        "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
+        for row in rows
+    ]
+    lines.insert(1, "  ".join("-" * width for width in widths))
+    return "\n".join(lines)
+
+
+def projects_table(config: Config) -> str:
+    """Return which Todoist project a new task goes to, in the order the rules are tried.
+
+    A GitHub project mapping wins over a repository mapping, which wins over the default.
+    """
+    rows = [["#", "match", "github", "todoist project"]]
+    rows += [
+        ["1", "github project", name, project]
+        for name, project in sorted(
+            config.github_projects.items(), key=lambda pair: pair[0].casefold()
+        )
+    ]
+    rows += [
+        ["2", "repository", repo, project] for repo, project in sorted(config.repo_projects.items())
+    ]
+    rows.append(["3", "default", "(anything else)", config.default_project or INBOX_NAME])
+    return _render(rows)

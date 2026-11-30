@@ -416,3 +416,54 @@ def test_setup_no_status_answer_is_saved(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     query = load_config(tmp_path / "config.toml").queries[0]
     assert query.status_sections == {"(no status)": "WIP", "*": "Blocked"}
+
+
+def test_sections_prints_table_without_token_or_github(tmp_path: Path) -> None:
+    """The table needs only config.toml: no token, no GitHub or Todoist call."""
+    save_config(Config(github_host=HOST, queries=(REVIEW_GATED,)), tmp_path / "config.toml")
+    github = _github()
+
+    result = _invoke(tmp_path, ["sections"], github=github)
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[2].split() == [
+        "1",
+        "review",
+        "is:open",
+        "review-requested:@me",
+        "WIP",
+        "Blocked",
+        "Blocked",
+    ]
+    github.search.assert_not_called()
+
+
+def test_sections_before_setup_exits_with_hint(tmp_path: Path) -> None:
+    """Without a config the command says to run setup."""
+    result = _invoke(tmp_path, ["sections"], github=_github())
+
+    assert result.exit_code == 1
+    assert "setup" in result.output
+
+
+def test_projects_prints_mappings_without_token_or_github(tmp_path: Path) -> None:
+    """The project table needs only config.toml."""
+    save_config(
+        Config(github_host=HOST, repo_projects={"acme/robot": "Robot"}),
+        tmp_path / "config.toml",
+    )
+    github = _github()
+
+    result = _invoke(tmp_path, ["projects"], github=github)
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[2].split() == ["2", "repository", "acme/robot", "Robot"]
+    github.search.assert_not_called()
+
+
+def test_projects_before_setup_exits_with_hint(tmp_path: Path) -> None:
+    """Without a config the command says to run setup."""
+    result = _invoke(tmp_path, ["projects"], github=_github())
+
+    assert result.exit_code == 1
+    assert "setup" in result.output

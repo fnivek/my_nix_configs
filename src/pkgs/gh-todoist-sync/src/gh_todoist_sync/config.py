@@ -311,6 +311,9 @@ def load_config(path: Path) -> Config:
     except FileNotFoundError as error:
         msg = f"No configuration at {path}. Run 'gh-todoist-sync setup' first."
         raise ConfigError(msg) from error
+    except OSError as error:
+        msg = f"Cannot read {path}: {error.strerror}"
+        raise ConfigError(msg) from error
     except tomllib.TOMLDecodeError as error:
         msg = f"{path} is not valid TOML: {error}"
         raise ConfigError(msg) from error

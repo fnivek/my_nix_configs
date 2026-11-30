@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import pytest
 
+from gh_todoist_sync.config import Config, QueryConfig
 from gh_todoist_sync.report import (
     describe_create,
     describe_done,
     describe_update,
     plain,
+    projects_table,
+    sections_table,
     summary,
 )
 from gh_todoist_sync.todoist import Workspace
@@ -177,3 +180,73 @@ def test_summary_says_whether_anything_was_sent(
     line = summary(count, dry_run=dry_run)
 
     assert line == expected
+
+
+def test_sections_table_shows_priority_query_and_section_per_status() -> None:
+    """One row per search in priority order, one column per status named in any table."""
+    config = Config(
+        github_host="h",
+        status_sections={"In progress": "WIP"},
+        queries=(
+            QueryConfig(
+                name="review",
+                search="review-requested:@me",
+                title="t",
+                status_sections={"In Review": "WIP", "(no status)": "WIP", "*": "Blocked"},
+            ),
+            QueryConfig(name="mine", search="author:@me", title="t"),
+        ),
+    )
+
+    table = sections_table(config)
+
+    assert table == (
+        "#  search  query                 In progress  In Review  (no status)  other\n"
+        "-  ------  --------------------  -----------  ---------  -----------  -------\n"
+        "1  review  review-requested:@me  Blocked      WIP        WIP          Blocked\n"
+        "2  mine    author:@me            WIP          -          -            -"
+    )
+
+
+def test_sections_table_lists_statuses_once_ignoring_case() -> None:
+    """'In review' and 'In Review' in different tables are one column, first spelling kept."""
+    config = Config(
+        github_host="h",
+        status_sections={"In review": "WIP"},
+        queries=(
+            QueryConfig(name="q", search="s", title="t", status_sections={"In Review": "Blocked"}),
+        ),
+    )
+
+    header = sections_table(config).splitlines()[0]
+
+    assert header.split() == ["#", "search", "query", "In", "review", "(no", "status)", "other"]
+
+
+def test_projects_table_lists_rules_in_the_order_they_are_tried() -> None:
+    """GitHub projects first, then repositories, then the default, each sorted by name."""
+    config = Config(
+        github_host="h",
+        default_project="Work",
+        github_projects={"xWalker": "xwalker", "FFR": "FFR"},
+        repo_projects={"acme/robot": "Robot", "acme/arm": "Arm"},
+    )
+
+    table = projects_table(config)
+
+    assert table == (
+        "#  match           github           todoist project\n"
+        "-  --------------  ---------------  ---------------\n"
+        "1  github project  FFR              FFR\n"
+        "1  github project  xWalker          xwalker\n"
+        "2  repository      acme/arm         Arm\n"
+        "2  repository      acme/robot       Robot\n"
+        "3  default         (anything else)  Work"
+    )
+
+
+def test_projects_table_without_default_says_inbox() -> None:
+    """No default project means new unmapped tasks go to the Inbox."""
+    table = projects_table(Config(github_host="h"))
+
+    assert table.splitlines()[-1].split() == ["3", "default", "(anything", "else)", "Inbox"]
