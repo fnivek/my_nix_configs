@@ -11,7 +11,14 @@ import pytest
 from click.testing import CliRunner
 
 from gh_todoist_sync.cli import main
-from gh_todoist_sync.config import Config, load_config, save_config, save_token
+from gh_todoist_sync.config import (
+    DEFAULT_QUERIES,
+    Config,
+    QueryConfig,
+    load_config,
+    save_config,
+    save_token,
+)
 from gh_todoist_sync.github import GitHubClient, GitHubError, ProjectStatus
 from gh_todoist_sync.todoist import TodoistClient
 from tests.conftest import HOST, REVIEW, FakeTodoist, make_item
@@ -22,6 +29,13 @@ if TYPE_CHECKING:
     from click.testing import Result
 
 ITEM = make_item(projects=(ProjectStatus("Sprint", "In Progress"),))
+REVIEW_GATED = QueryConfig(
+    name="review",
+    search="is:open review-requested:@me",
+    title="Review {repo} #{number} {title}",
+    labels=("gh_review",),
+    status_sections={"In Review": "WIP", "*": "Blocked"},
+)
 
 
 def _github(*, authenticated: bool = True, search: Any = None) -> mock.Mock:  # noqa: ANN401
@@ -63,9 +77,15 @@ def _no_token_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TODOIST_API_TOKEN", raising=False)
 
 
-def test_setup_first_run_writes_mappings_and_token(tmp_path: Path) -> None:
-    """A first setup saves the token and every mapping chosen."""
-    answers = _answers(HOST, "tok", "1", "1", "1", "WIP")
+# Enter at every per-search prompt for the built-in searches: one "own sections?" confirm per
+# search plus one prompt per status seen ("In Progress"), per status in the search's own table
+# and for "*". changes_requested, ci_failing and approved have 2 prompts, the other three 3.
+KEEP_BUILT_IN_SECTIONS = "\n" * (6 + 2 + 2 + 2 + 3 + 3 + 3)
+
+
+def test_setup_first_run_writes_mappings_token_and_built_in_searches(tmp_path: Path) -> None:
+    """A first setup saves the token, every mapping chosen and the built-in searches."""
+    answers = _answers(HOST, "tok", "1", "1", "1", "WIP") + KEEP_BUILT_IN_SECTIONS
 
     result = _invoke(tmp_path, ["setup"], github=_github(), user_input=answers)
 
@@ -76,7 +96,17 @@ def test_setup_first_run_writes_mappings_and_token(tmp_path: Path) -> None:
     assert config.repo_projects == {"acme/robot": "Work"}
     assert config.github_projects == {"Sprint": "Work"}
     assert config.status_sections == {"In Progress": "WIP"}
+    assert config.queries == DEFAULT_QUERIES
     assert (tmp_path / "todoist_token").read_text(encoding="utf-8") == "tok\n"
+
+
+def test_setup_first_run_does_not_offer_to_replace_searches(tmp_path: Path) -> None:
+    """With no saved config there is nothing to replace, so the question is not asked."""
+    answers = _answers(HOST, "tok", "1", "1", "1", "WIP") + KEEP_BUILT_IN_SECTIONS
+
+    result = _invoke(tmp_path, ["setup"], github=_github(), user_input=answers)
+
+    assert "Replace your searches" not in result.output
 
 
 def test_setup_rerun_with_enter_keeps_existing_answers(tmp_path: Path) -> None:
@@ -84,7 +114,7 @@ def test_setup_rerun_with_enter_keeps_existing_answers(tmp_path: Path) -> None:
     existing = Config(
         github_host=HOST,
         default_project="Work",
-        queries=(REVIEW,),
+        queries=(REVIEW_GATED,),
         repo_projects={"acme/robot": "Work"},
         github_projects={"Sprint": "Work"},
         status_sections={"In Progress": "Doing"},
@@ -92,15 +122,15 @@ def test_setup_rerun_with_enter_keeps_existing_answers(tmp_path: Path) -> None:
     save_config(existing, tmp_path / "config.toml")
     save_token(tmp_path, "tok")
 
-    result = _invoke(tmp_path, ["setup"], github=_github(), user_input="\n" * 7)
+    result = _invoke(tmp_path, ["setup"], github=_github(), user_input="\n" * 11)
 
     assert result.exit_code == 0, result.output
     assert load_config(tmp_path / "config.toml") == existing
 
 
-def test_setup_skipping_a_repo_removes_its_mapping(tmp_path: Path) -> None:
-    """Answer 0 drops a mapping, so tasks fall back to the default project."""
-    answers = _answers(HOST, "tok", "1", "0", "0", "-")
+def test_setup_declining_everything_clears_mappings_and_search_sections(tmp_path: Path) -> None:
+    """Answer 0, '-' and no drop mappings, so tasks use the defaults and global sections."""
+    answers = _answers(HOST, "tok", "1", "0", "0", "-", *["n"] * len(DEFAULT_QUERIES))
 
     result = _invoke(tmp_path, ["setup"], github=_github(), user_input=answers)
 
@@ -108,6 +138,44 @@ def test_setup_skipping_a_repo_removes_its_mapping(tmp_path: Path) -> None:
     config = load_config(tmp_path / "config.toml")
     assert config.repo_projects == {}
     assert config.status_sections == {}
+    assert [query.status_sections for query in config.queries] == [{}] * len(DEFAULT_QUERIES)
+
+
+def test_setup_custom_search_sections_are_saved(tmp_path: Path) -> None:
+    """A search's own status table is written from the answers, '*' included."""
+    save_config(Config(github_host=HOST, queries=(REVIEW,)), tmp_path / "config.toml")
+    save_token(tmp_path, "tok")
+    answers = _answers("", "n", "n", "", "", "", "", "y", "Blocked", "WIP")
+
+    result = _invoke(tmp_path, ["setup"], github=_github(), user_input=answers)
+
+    assert result.exit_code == 0, result.output
+    query = load_config(tmp_path / "config.toml").queries[0]
+    assert query.status_sections == {"In Progress": "Blocked", "*": "WIP"}
+
+
+def test_setup_accepting_built_in_searches_replaces_saved_ones(tmp_path: Path) -> None:
+    """An older config can move to the new built-in searches in one answer."""
+    save_config(Config(github_host=HOST, queries=(REVIEW,)), tmp_path / "config.toml")
+    save_token(tmp_path, "tok")
+    answers = _answers("", "n", "y", "", "", "", "") + KEEP_BUILT_IN_SECTIONS
+
+    result = _invoke(tmp_path, ["setup"], github=_github(), user_input=answers)
+
+    assert result.exit_code == 0, result.output
+    assert load_config(tmp_path / "config.toml").queries == DEFAULT_QUERIES
+
+
+def test_setup_declining_built_in_searches_keeps_saved_ones(tmp_path: Path) -> None:
+    """Hand-edited searches are never replaced without a yes."""
+    save_config(Config(github_host=HOST, queries=(REVIEW,)), tmp_path / "config.toml")
+    save_token(tmp_path, "tok")
+    answers = _answers("", "n", "n", "", "", "", "", "n")
+
+    result = _invoke(tmp_path, ["setup"], github=_github(), user_input=answers)
+
+    assert result.exit_code == 0, result.output
+    assert load_config(tmp_path / "config.toml").queries == (REVIEW,)
 
 
 def test_setup_without_gh_login_and_declined_exits_with_login_command(tmp_path: Path) -> None:
@@ -132,7 +200,7 @@ def test_setup_runs_gh_login_when_accepted(
     monkeypatch.setattr("gh_todoist_sync.cli.subprocess.run", run)
     github = _github()
     github.is_authenticated.side_effect = [False, True]
-    answers = _answers(HOST, "y", "tok", "1", "1", "1", "WIP")
+    answers = _answers(HOST, "y", "tok", "1", "1", "1", "WIP") + KEEP_BUILT_IN_SECTIONS
 
     result = _invoke(tmp_path, ["setup"], github=github, user_input=answers)
 
@@ -163,14 +231,44 @@ def test_setup_failed_gh_login_exits(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_setup_server_without_projects_turns_projects_off(tmp_path: Path) -> None:
-    """An old server rejecting projectItems can still be used, without sections."""
-    search = [GitHubError("Field 'projectItems' doesn't exist"), [ITEM], [ITEM], [ITEM]]
-    answers = _answers(HOST, "tok", "y", "1", "1", "1", "-")
+    """A server rejecting projectItems can still be used, without status sections."""
+    search = [GitHubError("Field 'projectItems' doesn't exist"), *[[ITEM]] * len(DEFAULT_QUERIES)]
+    answers = _answers(HOST, "tok", "y", "1", "1", "1", "-") + KEEP_BUILT_IN_SECTIONS
 
     result = _invoke(tmp_path, ["setup"], github=_github(search=search), user_input=answers)
 
     assert result.exit_code == 0, result.output
     assert load_config(tmp_path / "config.toml").use_projects is False
+
+
+def test_setup_search_failing_again_without_projects_exits(tmp_path: Path) -> None:
+    """If the retry without Projects also fails, setup stops with that error."""
+    search = [GitHubError("projectItems"), GitHubError("HTTP 502")]
+    answers = _answers(HOST, "tok", "y")
+
+    result = _invoke(tmp_path, ["setup"], github=_github(search=search), user_input=answers)
+
+    assert result.exit_code == 1
+    assert "HTTP 502" in result.output
+
+
+def test_setup_search_failing_with_projects_off_exits(tmp_path: Path) -> None:
+    """With Projects already off there is no fallback: the error is reported."""
+    save_config(
+        Config(github_host=HOST, use_projects=False, queries=DEFAULT_QUERIES),
+        tmp_path / "config.toml",
+    )
+    save_token(tmp_path, "tok")
+
+    result = _invoke(
+        tmp_path,
+        ["setup"],
+        github=_github(search=[GitHubError("HTTP 502")]),
+        user_input="\n\n",
+    )
+
+    assert result.exit_code == 1
+    assert "HTTP 502" in result.output
 
 
 def test_setup_projects_failure_declined_exits(tmp_path: Path) -> None:

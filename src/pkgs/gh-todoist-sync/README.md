@@ -18,7 +18,10 @@ Review [acme/robot](https://github.example.com/acme/robot) [PR#5 Fix motor](http
    - logs `gh` in to your server with the `read:project` scope if needed (`gh auth login`),
    - asks for the Todoist API token (Todoist: Settings > Integrations > Developer),
    - searches GitHub, then asks which Todoist project each repository and GitHub project goes
-     to, and which Todoist section each GitHub status goes to.
+     to, which Todoist section each GitHub status goes to, and which searches get their own
+     sections (see [Sections](#sections)),
+   - on a rerun with searches that differ from the built-in ones, offers to replace them. The
+     default answer keeps yours.
 3. `gh-todoist-sync sync --dry-run` previews the changes. The timer does the rest.
 
 Copy `config.toml` from the first machine to the second instead of answering differently there.
@@ -46,6 +49,37 @@ Two machines with different mappings would keep undoing each other's section mov
 Nothing secret, and nothing about your employer's repositories, is in this repository. The
 configuration stays on each machine.
 
+## What becomes a task
+
+Only work waiting on you. The built-in searches, in priority order (an item takes the first one
+it matches):
+
+| Search | GitHub query | Task title starts | Section |
+|---|---|---|---|
+| `changes_requested` | your open PRs with `review:changes_requested` | Address review on | WIP |
+| `ci_failing` | your open PRs with `status:failure` | Fix CI on | WIP |
+| `approved` | your open PRs with `review:approved` | Merge | WIP |
+| `review` | open PRs with `review-requested:@me`, including your teams | Review | WIP when `In Review`, else Blocked |
+| `assigned` | open issues and PRs with `assignee:@me` | (repo and number) | Blocked when `In Review`, else global |
+| `authored` | your other open PRs | (repo and number) | Blocked when `In Review`, else global |
+
+Each search adds its own label (`gh_review`, `gh_ci_failing`, ...) so Todoist filters can tell
+them apart. When an item moves from one search to another, for example a reviewer requests
+changes on your PR, the task's title, label and section follow.
+
+## Sections
+
+A task's section comes from the GitHub project status, looked up in this order:
+
+1. the search's own table, exact status,
+2. the search's own `"*"` entry, which covers every other status and items on no board,
+3. the global `[status_sections]` table, exact status,
+4. the global `"*"` entry.
+
+If none match, or the task's current project has no section with that name, the section is left
+alone. This is how a review is Blocked until the PR is `In Review`, while your own PR in review
+is Blocked waiting on reviewers.
+
 ## Configuration
 
 `setup` writes the file. The searches and title templates are edited by hand. Every field is
@@ -62,7 +96,7 @@ completed_lookback_days = 30        # how long completing a task dismisses it
 [github_projects]                   # GitHub project title -> Todoist project (wins over repo)
 "Sprint" = "Work"
 
-[status_sections]                   # GitHub status -> Todoist section
+[status_sections]                   # GitHub status -> Todoist section, every search
 "Backlog" = "Backlog"
 "In Progress" = "WIP"
 "Blocked" = "Blocked"
@@ -72,6 +106,10 @@ name = "review"
 search = "is:open is:pr archived:false review-requested:@me"
 title = "Review [{repo}]({repo_url}) [PR#{number} {title}]({url})"
 labels = ["gh_review"]
+
+[queries.status_sections]           # this search only, checked before the global table
+"In Review" = "WIP"
+"*" = "Blocked"                     # any other status, or not on a board
 ```
 
 Title placeholders: `{repo}`, `{repo_url}`, `{number}`, `{title}`, `{url}`, `{kind}` (`PR` or
@@ -82,10 +120,12 @@ Title placeholders: `{repo}`, `{repo_url}`, `{number}`, `{title}`, `{url}`, `{ki
 - **Ownership.** GitHub sets the task title, the section, completion, the `gh` label and the
   labels named in `queries`. You own every other label (`state_waiting`, ...), the project once
   the task exists, priority, due date, description text and comments.
+- **Labels you remove from `config.toml`** stop being managed, so they stay on existing tasks
+  as your own labels. Remove them in Todoist if you no longer want them.
 - **Identity.** A task belongs to the sync while it has the `gh` label and a
   `gh-todoist-sync: <url>` line in its description. Notes above that line are yours.
-- **Sections.** The section is looked up by name in the project the task is in now. If that
-  project has no such section, the task stays where it is.
+- **Sections.** See [Sections](#sections). The section is looked up by name in the project the
+  task is in now.
 - **Done.** When an item is closed, merged or no longer matches a search, its task is completed.
   Completing a task yourself dismisses it until `completed_lookback_days` pass. Uncomplete it to
   bring it back.

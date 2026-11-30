@@ -25,6 +25,8 @@ TOKEN_FILE_MODE = 0o600
 DEFAULT_SYNC_LABEL = "gh"
 DEFAULT_STATUS_FIELD = "Status"
 DEFAULT_COMPLETED_LOOKBACK_DAYS = 30
+# Status key that matches every status not listed, and items on no project board.
+ANY_STATUS = "*"
 
 
 class ConfigError(ValueError):
@@ -41,32 +43,66 @@ class QueryConfig:
         title: Template for the task content. Placeholders: ``{repo}``, ``{repo_url}``,
             ``{number}``, ``{title}``, ``{url}`` and ``{kind}`` (``PR`` or ``Issue``).
         labels: Todoist labels the sync owns and applies to tasks from this query.
+        status_sections: GitHub status to Todoist section for this query only. Checked before
+            the global table. The ``"*"`` key matches any other status and no status.
     """
 
     name: str
     search: str
     title: str
     labels: tuple[str, ...] = ()
+    status_sections: dict[str, str] = field(default_factory=dict)
 
 
+_MY_OPEN_PRS = "is:open is:pr archived:false author:@me"
+_PR_LINKS = "[{repo}]({repo_url}) [PR#{number} {title}]({url})"
+
+# Order is priority: an item takes the first query it matches, so the narrow "you are holding it
+# up" searches come before the broad ones.
 DEFAULT_QUERIES: tuple[QueryConfig, ...] = (
+    QueryConfig(
+        name="changes_requested",
+        search=f"{_MY_OPEN_PRS} review:changes_requested",
+        title=f"Address review on {_PR_LINKS}",
+        labels=("gh_changes_requested",),
+        status_sections={ANY_STATUS: "WIP"},
+    ),
+    QueryConfig(
+        name="ci_failing",
+        search=f"{_MY_OPEN_PRS} status:failure",
+        title=f"Fix CI on {_PR_LINKS}",
+        labels=("gh_ci_failing",),
+        status_sections={ANY_STATUS: "WIP"},
+    ),
+    QueryConfig(
+        name="approved",
+        search=f"{_MY_OPEN_PRS} review:approved",
+        title=f"Merge {_PR_LINKS}",
+        labels=("gh_approved",),
+        status_sections={ANY_STATUS: "WIP"},
+    ),
     QueryConfig(
         name="review",
         search="is:open is:pr archived:false review-requested:@me",
-        title="Review [{repo}]({repo_url}) [PR#{number} {title}]({url})",
+        title=f"Review {_PR_LINKS}",
         labels=("gh_review",),
+        # A review is only actionable once the PR is in review. Until then it waits on others.
+        status_sections={"In Review": "WIP", ANY_STATUS: "Blocked"},
     ),
     QueryConfig(
         name="assigned",
         search="is:open archived:false assignee:@me",
         title="[{repo}]({repo_url}) [{kind}#{number} {title}]({url})",
         labels=("gh_assigned",),
+        # Your own work in review waits on the reviewers.
+        status_sections={"In Review": "Blocked"},
     ),
     QueryConfig(
         name="authored",
-        search="is:open is:pr archived:false author:@me",
-        title="[{repo}]({repo_url}) [PR#{number} {title}]({url})",
+        search=_MY_OPEN_PRS,
+        title=_PR_LINKS,
         labels=("gh_authored",),
+        status_sections={"In Review": "Blocked"},
     ),
 )
 
@@ -86,7 +122,8 @@ class Config:
         queries: Searches to run, in priority order. An item matching several uses the first.
         repo_projects: ``owner/repo`` to Todoist project name.
         github_projects: GitHub project title to Todoist project name. Wins over repo_projects.
-        status_sections: GitHub status value to Todoist section name.
+        status_sections: GitHub status value to Todoist section name, for every query. A
+            query's own table wins over this one.
     """
 
     github_host: str
@@ -108,6 +145,20 @@ class Config:
             labels.update(query.labels)
         return frozenset(labels)
 
+    def section_for(self, query: QueryConfig, status: str | None) -> str | None:
+        """Return the Todoist section name for an item of ``query`` with ``status``.
+
+        Lookup order: the query's exact status, the query's ``"*"``, the global exact status,
+        the global ``"*"``. ``None`` means no mapping, so the section is left alone.
+        """
+        tables = (query.status_sections, self.status_sections)
+        for table in tables:
+            if status is not None and status in table:
+                return table[status]
+            if ANY_STATUS in table:
+                return table[ANY_STATUS]
+        return None
+
 
 def default_config_dir() -> Path:
     """Return the configuration directory, honouring ``XDG_CONFIG_HOME``."""
@@ -123,12 +174,12 @@ def _require_str(data: dict[str, Any], key: str, *, where: str) -> str:
     return value
 
 
-def _str_map(data: dict[str, Any], key: str) -> dict[str, str]:
+def _str_map(data: dict[str, Any], key: str, *, where: str = "config") -> dict[str, str]:
     value = data.get(key, {})
     if not isinstance(value, dict) or not all(
         isinstance(k, str) and isinstance(v, str) for k, v in value.items()
     ):
-        msg = f"'{key}' must be a table of strings"
+        msg = f"{where}: '{key}' must be a table of strings"
         raise ConfigError(msg)
     return dict(value)
 
@@ -147,6 +198,7 @@ def _parse_query(data: Any, index: int) -> QueryConfig:  # noqa: ANN401 - raw TO
         search=_require_str(data, "search", where=where),
         title=_require_str(data, "title", where=where),
         labels=tuple(labels),
+        status_sections=_str_map(data, "status_sections", where=where),
     )
 
 
@@ -208,6 +260,7 @@ def config_to_dict(config: Config) -> dict[str, Any]:
                     "search": query.search,
                     "title": query.title,
                     "labels": list(query.labels),
+                    "status_sections": dict(sorted(query.status_sections.items())),
                 }
                 for query in config.queries
             ],

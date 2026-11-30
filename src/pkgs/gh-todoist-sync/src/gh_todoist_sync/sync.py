@@ -4,7 +4,8 @@
 The plan is a pure function of GitHub's items and Todoist's tasks, so any machine running it at
 any time computes the same commands. Field ownership:
 
-* GitHub owns: task content, the section (from the project status), completion, managed labels.
+* GitHub owns: task content, the section (from the query and project status), completion,
+  managed labels.
 * The user owns: every other label, the project once the task exists, priority, due date,
   description text and comments.
 """
@@ -126,10 +127,9 @@ def _section_id(
     config: Config,
     workspace: Workspace,
     project_id: str | None,
-    item: GitHubItem,
+    wanted: Wanted,
 ) -> str | None:
-    status = _status(config, item)
-    section = config.status_sections.get(status) if status else None
+    section = config.section_for(wanted.query, _status(config, wanted.item))
     if section is None or project_id is None:
         return None
     return workspace.sections.get((project_id, section))
@@ -155,7 +155,7 @@ def _plan_create(config: Config, workspace: Workspace, wanted: Wanted, plan: Pla
         plan.warnings.append(f"Todoist project '{project_name}' not found, using the Inbox")
     if project_id:
         args["project_id"] = project_id
-    section_id = _section_id(config, workspace, project_id, item)
+    section_id = _section_id(config, workspace, project_id, wanted)
     if section_id:
         args["section_id"] = section_id
     plan.add(
@@ -184,7 +184,7 @@ def _plan_update(
             Command("item_update", {"id": task.id, **changes}, uuid=str(uuid.uuid4())),
             f"update {sorted(changes)}: {title}",
         )
-    section_id = _section_id(config, workspace, task.project_id, item)
+    section_id = _section_id(config, workspace, task.project_id, wanted)
     if section_id and section_id != task.section_id:
         plan.add(
             Command("item_move", {"id": task.id, "section_id": section_id}, uuid=str(uuid.uuid4())),

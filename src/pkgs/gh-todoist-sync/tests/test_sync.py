@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from unittest import mock
 
 import pytest
 
-from gh_todoist_sync.config import Config
+from gh_todoist_sync.config import Config, QueryConfig
 from gh_todoist_sync.github import GitHubError, ProjectStatus
 from gh_todoist_sync.sync import (
     build_plan,
@@ -363,3 +364,84 @@ def test_run_sync_sends_plan_and_reads_with_configured_label(
     todoist.run_commands.assert_called_once_with(plan.commands)
     todoist.active_tasks.assert_called_once_with("gh")
     todoist.completed_tasks.assert_called_once_with("gh", days=30)
+
+
+GATED_REVIEW = QueryConfig(
+    name="review",
+    search="review-requested:@me",
+    title="Review {repo} #{number} {title}",
+    labels=("gh_review",),
+    status_sections={"In Review": "WIP", "*": "Blocked"},
+)
+AUTHORED = QueryConfig(
+    name="authored",
+    search="author:@me",
+    title="Mine {repo} #{number} {title}",
+    labels=("gh_authored",),
+    status_sections={"In Review": "Blocked"},
+)
+CHANGES = QueryConfig(
+    name="changes_requested",
+    search="author:@me review:changes_requested",
+    title="Fix {repo} #{number} {title}",
+    labels=("gh_changes_requested",),
+    status_sections={"*": "WIP"},
+)
+
+
+@pytest.mark.parametrize(
+    ("query", "status", "section_id"),
+    [
+        (GATED_REVIEW, "In Review", "s-robot-wip"),
+        (GATED_REVIEW, "In Progress", "s-robot-blocked"),
+        (AUTHORED, "In Review", "s-robot-blocked"),
+        (AUTHORED, "In Progress", "s-robot-wip"),
+        (CHANGES, "In Review", "s-robot-wip"),
+    ],
+)
+def test_build_plan_new_task_section_follows_its_query(
+    config: Config,
+    workspace: Workspace,
+    query: QueryConfig,
+    status: str,
+    section_id: str,
+) -> None:
+    """The same board status lands in different sections depending on your role."""
+    item = make_item(projects=(ProjectStatus("Board", status),))
+    wanted = wanted_items([(query, [item])])
+
+    plan = build_plan(config, workspace, wanted, [], [])
+
+    assert plan.commands[0].args["section_id"] == section_id
+
+
+def test_build_plan_review_not_on_board_is_blocked(config: Config, workspace: Workspace) -> None:
+    """A review request for a PR on no project board falls to the '*' entry."""
+    wanted = wanted_items([(GATED_REVIEW, [make_item()])])
+
+    plan = build_plan(config, workspace, wanted, [], [])
+
+    assert plan.commands[0].args["section_id"] == "s-robot-blocked"
+
+
+def test_build_plan_item_moving_between_queries_swaps_labels_and_section(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """When changes are requested on your PR in review, it leaves Blocked and gets work labels."""
+    config = dataclasses.replace(config, queries=(CHANGES, AUTHORED))
+    item = make_item(projects=(ProjectStatus("Board", "In Review"),))
+    wanted = wanted_items([(CHANGES, [item]), (AUTHORED, [item])])
+    task = make_task(
+        content="Fix acme/robot #5 Fix motor",
+        project_id="p-robot",
+        section_id="s-robot-blocked",
+        labels=("state_waiting", "gh", "gh_authored"),
+    )
+
+    plan = build_plan(config, workspace, wanted, [task], [])
+
+    assert [(c.type, c.args) for c in plan.commands] == [
+        ("item_update", {"id": "t1", "labels": ["state_waiting", "gh", "gh_changes_requested"]}),
+        ("item_move", {"id": "t1", "section_id": "s-robot-wip"}),
+    ]

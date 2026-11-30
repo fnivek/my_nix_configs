@@ -12,9 +12,12 @@ import click
 
 from gh_todoist_sync import __version__
 from gh_todoist_sync.config import (
+    ANY_STATUS,
     CONFIG_FILE_NAME,
+    DEFAULT_QUERIES,
     Config,
     ConfigError,
+    QueryConfig,
     default_config_dir,
     load_config,
     load_token,
@@ -23,7 +26,7 @@ from gh_todoist_sync.config import (
 )
 from gh_todoist_sync.github import GitHubClient, GitHubError, GitHubItem
 from gh_todoist_sync.sync import run_sync
-from gh_todoist_sync.todoist import TodoistClient, TodoistError, Workspace
+from gh_todoist_sync.todoist import TodoistClient, TodoistError
 
 KEEP_DEFAULT = 0
 NO_SECTION = "-"
@@ -115,16 +118,35 @@ def _ensure_token(config_dir: Path) -> str:
     return token
 
 
-def _discover(config: Config, github: GitHubClient) -> list[GitHubItem]:
-    items: list[GitHubItem] = []
+Results = list[tuple[QueryConfig, list[GitHubItem]]]
+
+
+def _discover(config: Config, github: GitHubClient) -> Results:
+    results: Results = []
     for query in config.queries:
-        click.echo(f"Searching GitHub: {query.search}")
-        items += github.search(
+        click.echo(f"Searching GitHub ({query.name}): {query.search}")
+        items = github.search(
             query.search,
             status_field=config.status_field,
             use_projects=config.use_projects,
         )
-    return items
+        results.append((query, items))
+    return results
+
+
+def _statuses(items: list[GitHubItem]) -> set[str]:
+    return {p.status for item in items for p in item.projects if p.status}
+
+
+def _offer_default_queries(config: Config) -> Config:
+    """Offer the built-in searches when the saved ones differ. Never replaces silently."""
+    if config.queries == DEFAULT_QUERIES:
+        return config
+    names = ", ".join(query.name for query in DEFAULT_QUERIES)
+    click.echo(f"\nYour searches differ from the built-in ones ({names}).")
+    if click.confirm("Replace your searches with the built-in ones?", default=False):
+        return dataclasses.replace(config, queries=DEFAULT_QUERIES)
+    return config
 
 
 def _map_projects(
@@ -146,20 +168,62 @@ def _map_projects(
 def _map_sections(
     statuses: list[str],
     current: dict[str, str],
-    workspace: Workspace,
+    known: list[str],
+    *,
+    scope: str,
 ) -> dict[str, str]:
-    known = workspace.section_names()
-    if known:
-        click.echo(f"\nYour Todoist sections: {', '.join(known)}")
     mapping: dict[str, str] = {}
     for status in statuses:
+        what = "any other status or no board" if status == ANY_STATUS else f"status '{status}'"
         section = click.prompt(
-            f"Section for GitHub status '{status}' ('{NO_SECTION}' for none)",
+            f"[{scope}] Section for {what} ('{NO_SECTION}' for none)",
             default=current.get(status, status if status in known else NO_SECTION),
         ).strip()
         if section and section != NO_SECTION:
             mapping[status] = section
     return mapping
+
+
+def _map_query_sections(results: Results, known: list[str]) -> tuple[QueryConfig, ...]:
+    """Ask, per search, for sections that override the global table."""
+    click.echo(
+        "\nA search can have its own sections, checked before the global ones. "
+        f"'{ANY_STATUS}' covers every other status and items on no board.",
+    )
+    queries: list[QueryConfig] = []
+    for query, items in results:
+        if not click.confirm(
+            f"Give '{query.name}' its own sections?",
+            default=bool(query.status_sections),
+        ):
+            queries.append(dataclasses.replace(query, status_sections={}))
+            continue
+        statuses = sorted((_statuses(items) | set(query.status_sections)) - {ANY_STATUS})
+        sections = _map_sections(
+            [*statuses, ANY_STATUS],
+            query.status_sections,
+            known,
+            scope=query.name,
+        )
+        queries.append(dataclasses.replace(query, status_sections=sections))
+    return tuple(queries)
+
+
+def _search(config: Config, github: GitHubClient) -> tuple[Config, Results]:
+    """Run the searches, offering to turn Projects off if the server rejects them."""
+    try:
+        return config, _discover(config, github)
+    except GitHubError as error:
+        if not config.use_projects:
+            raise click.ClickException(str(error)) from error
+        click.echo(f"GitHub search with Projects fields failed: {error}")
+        if not click.confirm("Turn off GitHub Projects support and retry?", default=True):
+            raise click.ClickException(str(error)) from error
+    config = dataclasses.replace(config, use_projects=False)
+    try:
+        return config, _discover(config, github)
+    except GitHubError as error:
+        raise click.ClickException(str(error)) from error
 
 
 @main.command()
@@ -186,17 +250,12 @@ def setup(ctx: click.Context) -> None:
     todoist = ctx.obj["todoist_factory"](_ensure_token(config_dir))
     try:
         workspace = todoist.workspace()
-        items = _discover(config, github)
-    except GitHubError as error:
-        if not config.use_projects:
-            raise click.ClickException(str(error)) from error
-        click.echo(f"GitHub search with Projects fields failed: {error}")
-        if not click.confirm("Turn off GitHub Projects support and retry?", default=True):
-            raise click.ClickException(str(error)) from error
-        config = dataclasses.replace(config, use_projects=False)
-        items = _discover(config, github)
     except TodoistError as error:
         raise click.ClickException(str(error)) from error
+    if existing:
+        config = _offer_default_queries(config)
+    config, results = _search(config, github)
+    items = [item for _, found in results for item in found]
 
     projects = sorted(workspace.projects)
     default_project = _choose(
@@ -207,10 +266,9 @@ def setup(ctx: click.Context) -> None:
     )
     repos = sorted({item.repo for item in items} | set(config.repo_projects))
     gh_projects = sorted({p.project for item in items for p in item.projects})
-    statuses = sorted(
-        {p.status for item in items for p in item.projects if p.status}
-        | set(config.status_sections),
-    )
+    known = workspace.section_names()
+    if known:
+        click.echo(f"\nYour Todoist sections: {', '.join(known)}")
     config = dataclasses.replace(
         config,
         default_project=default_project,
@@ -221,7 +279,13 @@ def setup(ctx: click.Context) -> None:
             config.github_projects,
             projects,
         ),
-        status_sections=_map_sections(statuses, config.status_sections, workspace),
+        status_sections=_map_sections(
+            sorted(_statuses(items) | set(config.status_sections)),
+            config.status_sections,
+            known,
+            scope="all searches",
+        ),
+        queries=_map_query_sections(results, known),
     )
     save_config(config, config_path)
     click.echo(f"\nSaved {config_path}. Searches and title templates can be edited there.")

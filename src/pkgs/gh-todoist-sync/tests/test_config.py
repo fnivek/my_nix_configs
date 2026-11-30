@@ -12,6 +12,7 @@ from gh_todoist_sync.config import (
     DEFAULT_QUERIES,
     Config,
     ConfigError,
+    QueryConfig,
     config_from_dict,
     default_config_dir,
     load_config,
@@ -173,3 +174,118 @@ def test_default_config_dir_honours_xdg_config_home(
     directory = default_config_dir()
 
     assert directory == tmp_path / "gh-todoist-sync"
+
+
+GATED_REVIEW = QueryConfig(
+    name="review",
+    search="review-requested:@me",
+    title="t",
+    status_sections={"In Review": "WIP", "*": "Blocked"},
+)
+MINE = QueryConfig(
+    name="authored",
+    search="author:@me",
+    title="t",
+    status_sections={"In Review": "Blocked"},
+)
+GLOBAL_SECTIONS = {"Backlog": "Backlog", "In Progress": "WIP", "Blocked": "Blocked"}
+
+
+@pytest.mark.parametrize(
+    ("query", "status", "expected"),
+    [
+        (GATED_REVIEW, "In Review", "WIP"),
+        (GATED_REVIEW, "In Progress", "Blocked"),
+        (GATED_REVIEW, "Backlog", "Blocked"),
+        (GATED_REVIEW, None, "Blocked"),
+        (MINE, "In Review", "Blocked"),
+        (MINE, "In Progress", "WIP"),
+        (MINE, "Backlog", "Backlog"),
+        (MINE, "Done", None),
+        (MINE, None, None),
+    ],
+)
+def test_section_for_query_table_then_query_star_then_global(
+    query: QueryConfig,
+    status: str | None,
+    expected: str | None,
+) -> None:
+    """Reviews are blocked until In Review; your own work in review is blocked on others."""
+    config = Config(github_host="h", status_sections=GLOBAL_SECTIONS)
+
+    section = config.section_for(query, status)
+
+    assert section == expected
+
+
+@pytest.mark.parametrize(("status", "expected"), [("Backlog", "Backlog"), (None, "Inbox-ish")])
+def test_section_for_global_star_catches_unmapped_status(
+    status: str | None,
+    expected: str,
+) -> None:
+    """A global '*' is the last fallback, after every exact match."""
+    config = Config(github_host="h", status_sections={"Backlog": "Backlog", "*": "Inbox-ish"})
+
+    section = config.section_for(MINE, status)
+
+    assert section == expected
+
+
+def test_default_queries_put_narrow_searches_before_broad_ones() -> None:
+    """First match wins, so 'you are holding it up' searches must come first."""
+    names = [query.name for query in DEFAULT_QUERIES]
+
+    assert names == [
+        "changes_requested",
+        "ci_failing",
+        "approved",
+        "review",
+        "assigned",
+        "authored",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "qualifier"),
+    [
+        ("changes_requested", "review:changes_requested"),
+        ("ci_failing", "status:failure"),
+        ("approved", "review:approved"),
+        ("review", "review-requested:@me"),
+        ("assigned", "assignee:@me"),
+        ("authored", "author:@me"),
+    ],
+)
+def test_default_queries_use_github_qualifiers(name: str, qualifier: str) -> None:
+    """Each built-in search carries the GitHub qualifier that defines it."""
+    query = next(query for query in DEFAULT_QUERIES if query.name == name)
+
+    assert qualifier in query.search.split()
+
+
+def test_default_review_query_is_blocked_unless_in_review() -> None:
+    """The built-in review search encodes the review gate."""
+    review = next(query for query in DEFAULT_QUERIES if query.name == "review")
+
+    assert review.status_sections == {"In Review": "WIP", "*": "Blocked"}
+
+
+def test_query_status_sections_round_trip(tmp_path: Path) -> None:
+    """Per-search tables, '*' included, survive save and load."""
+    config = Config(github_host="h", queries=(GATED_REVIEW, MINE))
+    path = tmp_path / "config.toml"
+
+    save_config(config, path)
+
+    assert load_config(path).queries == (GATED_REVIEW, MINE)
+
+
+def test_query_status_sections_wrong_type_raises_config_error() -> None:
+    """A per-search table of non-strings is rejected with the search's position."""
+    data = {
+        "github_host": "h",
+        "queries": [{"name": "n", "search": "s", "title": "t", "status_sections": {"x": 1}}],
+    }
+
+    with pytest.raises(ConfigError, match=r"queries\[0\]"):
+        config_from_dict(data)
