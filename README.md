@@ -15,6 +15,11 @@ This repo contains all of my configurations for all of the things I do.
 * [ ] Switch to flake parts
 * [ ] Allow systems to use custom home.nix files
 
+## Packages
+Tools built from this repo live in `src/pkgs/`, each with its own README.
+* `gh-todoist-sync`: GitHub Enterprise issues and PRs into Todoist, on the MSS01 hosts. See
+  `src/pkgs/gh-todoist-sync/README.md` for its one time setup.
+
 ## One time setup
 ### Standalone Home Manager
 * Install nix and git
