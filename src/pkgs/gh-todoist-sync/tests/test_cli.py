@@ -21,7 +21,7 @@ from gh_todoist_sync.config import (
 )
 from gh_todoist_sync.github import GitHubClient, GitHubError, ProjectStatus
 from gh_todoist_sync.todoist import TodoistClient
-from tests.conftest import HOST, REVIEW, FakeTodoist, make_item
+from tests.conftest import HOST, REVIEW, FakeTodoist, api_task, make_item
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -300,21 +300,29 @@ def test_sync_before_setup_exits_with_hint(tmp_path: Path) -> None:
     assert "setup" in result.output
 
 
-def test_sync_dry_run_prints_plan_and_sends_nothing(tmp_path: Path) -> None:
-    """--dry-run lists the changes and makes no write request."""
-    save_config(Config(github_host=HOST, queries=(REVIEW,)), tmp_path / "config.toml")
+def test_sync_dry_run_prints_full_change_and_sends_nothing(tmp_path: Path) -> None:
+    """--dry-run shows every property of the task to be made and makes no write request."""
+    save_config(
+        Config(github_host=HOST, default_project="Work", queries=(REVIEW,)),
+        tmp_path / "config.toml",
+    )
     save_token(tmp_path, "tok")
     fake = FakeTodoist()
 
     result = _invoke(tmp_path, ["sync", "--dry-run"], github=_github(), fake=fake)
 
     assert result.exit_code == 0, result.output
-    assert "[dry run] create: Review acme/robot #5 Fix motor" in result.output
+    assert result.output == (
+        "CREATE  Review acme/robot #5 Fix motor\n"
+        f"        {ITEM.url}\n"
+        "        project: Work | section: (no section) | labels: gh, gh_review\n"
+        "Dry run: 1 change(s) planned. Nothing was sent to Todoist.\n"
+    )
     assert fake.sync_commands() == []
 
 
-def test_sync_applies_plan(tmp_path: Path) -> None:
-    """A normal run sends the create to Todoist."""
+def test_sync_applies_plan_and_reports_it(tmp_path: Path) -> None:
+    """A normal run sends the create and prints the same report as a dry run."""
     save_config(Config(github_host=HOST, queries=(REVIEW,)), tmp_path / "config.toml")
     save_token(tmp_path, "tok")
     fake = FakeTodoist()
@@ -323,7 +331,43 @@ def test_sync_applies_plan(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert [c["type"] for c in fake.sync_commands()] == ["item_add"]
-    assert "1 change(s)" in result.output
+    assert result.output.startswith("CREATE  Review acme/robot #5 Fix motor\n")
+    assert result.output.endswith("1 change(s) applied to Todoist.\n")
+
+
+def test_sync_real_run_reports_section_move_and_done(tmp_path: Path) -> None:
+    """After tasks exist, a run says which task moved where and which was completed."""
+    config = Config(
+        github_host=HOST,
+        queries=(REVIEW,),
+        status_sections={"In Progress": "WIP"},
+    )
+    save_config(config, tmp_path / "config.toml")
+    save_token(tmp_path, "tok")
+    fake = FakeTodoist(
+        tasks=[
+            api_task("t1", f"gh-todoist-sync: {ITEM.url}", labels=["gh", "gh_review"])
+            | {"content": "Review acme/robot #5 Fix motor"},
+            api_task("t2", "gh-todoist-sync: https://github.example.com/acme/robot/pull/9"),
+        ],
+    )
+
+    result = _invoke(tmp_path, ["sync"], github=_github(), fake=fake)
+
+    assert result.exit_code == 0, result.output
+    assert "section: (no section) -> WIP (project Work)" in result.output
+    assert "DONE    Task t2\n" in result.output
+    assert result.output.endswith("2 change(s) applied to Todoist.\n")
+
+
+def test_sync_nothing_to_do_says_so(tmp_path: Path) -> None:
+    """A quiet run still leaves one line in the journal."""
+    save_config(Config(github_host=HOST, queries=(REVIEW,)), tmp_path / "config.toml")
+    save_token(tmp_path, "tok")
+
+    result = _invoke(tmp_path, ["sync"], github=_github(search=[[]]))
+
+    assert result.output == "No changes. Todoist already matches GitHub.\n"
 
 
 def test_sync_github_failure_exits_non_zero(tmp_path: Path) -> None:

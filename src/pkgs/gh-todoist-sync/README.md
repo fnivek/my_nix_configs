@@ -38,6 +38,30 @@ Two machines with different mappings would keep undoing each other's section mov
 | `systemctl --user list-timers gh-todoist-sync` | When it runs next |
 | `journalctl --user -u gh-todoist-sync` | What each run did |
 
+## What a run prints
+
+`sync` and `sync --dry-run` print the same report, one block per changed task with names
+instead of ids. The last line says whether anything was sent to Todoist.
+
+```
+CREATE  Review acme/robot PR#5 Fix motor
+        https://github.example.com/acme/robot/pull/5
+        project: Robot | section: Blocked | labels: gh, gh_review
+UPDATE  Address review on acme/robot PR#7 Add encoder
+        https://github.example.com/acme/robot/pull/7
+        title: acme/robot PR#7 Add encoder -> Address review on acme/robot PR#7 Add encoder
+        labels: state_waiting, gh, gh_authored -> state_waiting, gh, gh_changes_requested
+        section: Blocked -> WIP (project Robot)
+DONE    Review acme/arm PR#3 Calibrate arm
+        https://github.example.com/acme/arm/pull/3
+        project: Robot | section: WIP
+        reason: no longer matches any search (closed, merged, reviewed or unassigned)
+Dry run: 3 change(s) planned. Nothing was sent to Todoist.
+```
+
+A real run ends with `3 change(s) applied to Todoist.` instead, and a run with nothing to do
+prints `No changes. Todoist already matches GitHub.` The timer's runs land in the journal.
+
 ## Where things live
 
 | What | Where |
@@ -162,6 +186,7 @@ coverage floor of 90%.
 |---|---|
 | `src/gh_todoist_sync/cli.py` | click commands `sync` and `setup` |
 | `src/gh_todoist_sync/sync.py` | The planner: GitHub items plus Todoist tasks to Todoist commands |
+| `src/gh_todoist_sync/report.py` | The change report printed by `sync` |
 | `src/gh_todoist_sync/github.py` | GraphQL searches through `gh api graphql` |
 | `src/gh_todoist_sync/todoist.py` | Reads through the official SDK, writes through `/api/v1/sync` |
 | `src/gh_todoist_sync/config.py` | Config file and token handling |

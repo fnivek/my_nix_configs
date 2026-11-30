@@ -25,6 +25,8 @@ SYNC_TIMEOUT_SECONDS = 60.0
 # Todoist answers completed-task queries for at most this many days at once.
 COMPLETED_WINDOW_MAX_DAYS = 89
 PAGE_LIMIT = 200
+INBOX_NAME = "Inbox"
+NO_SECTION_NAME = "(no section)"
 
 
 class TodoistError(RuntimeError):
@@ -91,6 +93,20 @@ class Workspace:
     def section_names(self) -> list[str]:
         """Return every distinct section name, sorted."""
         return sorted({name for _, name in self.sections})
+
+    def project_name(self, project_id: str | None) -> str:
+        """Return a project's name for display. No project means the Inbox."""
+        if project_id is None:
+            return INBOX_NAME
+        names = [name for name, known_id in self.projects.items() if known_id == project_id]
+        return names[0] if names else f"(unknown project {project_id})"
+
+    def section_name(self, section_id: str | None) -> str:
+        """Return a section's name for display."""
+        if section_id is None:
+            return NO_SECTION_NAME
+        names = [name for (_, name), known_id in self.sections.items() if known_id == section_id]
+        return names[0] if names else f"(unknown section {section_id})"
 
 
 def _task_info(task: Any) -> TaskInfo:  # noqa: ANN401 - SDK Task model

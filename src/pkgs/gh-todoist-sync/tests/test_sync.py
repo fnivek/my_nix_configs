@@ -343,7 +343,12 @@ def test_run_sync_dry_run_plans_without_sending(config: Config, workspace: Works
 
     plan = run_sync(config, github, todoist, dry_run=True)
 
-    assert plan.lines == [f"create: {TITLE}"]
+    assert plan.changes == [
+        (
+            f"CREATE  {TITLE}\n        {ITEM_URL}\n"
+            "        project: Robot | section: (no section) | labels: gh, gh_review"
+        ),
+    ]
     todoist.run_commands.assert_not_called()
 
 
@@ -445,3 +450,28 @@ def test_build_plan_item_moving_between_queries_swaps_labels_and_section(
         ("item_update", {"id": "t1", "labels": ["state_waiting", "gh", "gh_changes_requested"]}),
         ("item_move", {"id": "t1", "section_id": "s-robot-wip"}),
     ]
+
+
+def test_build_plan_update_and_move_of_one_task_are_one_change(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """Two commands for the same task are reported as a single change block."""
+    item = make_item(title="Fix motor driver", projects=(ProjectStatus("Board", "Blocked"),))
+    wanted = wanted_items([(REVIEW, [item])])
+    task = make_task(content=TITLE, project_id="p-robot", section_id="s-robot-wip")
+
+    plan = build_plan(config, workspace, wanted, [task], [])
+
+    assert [c.type for c in plan.commands] == ["item_update", "item_move"]
+    assert len(plan.changes) == 1
+    assert "section: WIP -> Blocked (project Robot)" in plan.changes[0]
+
+
+def test_build_plan_done_change_names_the_url(config: Config, workspace: Workspace) -> None:
+    """A completed task's report carries the GitHub URL it was tied to."""
+    task = make_task(project_id="p-robot")
+
+    plan = build_plan(config, workspace, {}, [task], [])
+
+    assert plan.changes[0].startswith(f"DONE    {TITLE}\n        {ITEM_URL}\n")

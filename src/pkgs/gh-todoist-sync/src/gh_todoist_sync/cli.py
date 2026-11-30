@@ -10,7 +10,7 @@ from pathlib import Path
 
 import click
 
-from gh_todoist_sync import __version__
+from gh_todoist_sync import __version__, report
 from gh_todoist_sync.config import (
     ANY_STATUS,
     CONFIG_FILE_NAME,
@@ -73,10 +73,9 @@ def sync(ctx: click.Context, *, dry_run: bool) -> None:
         plan = run_sync(config, github, todoist, dry_run=dry_run)
     except (ConfigError, GitHubError, TodoistError) as error:
         raise click.ClickException(str(error)) from error
-    prefix = "[dry run] " if dry_run else ""
-    for line in plan.lines:
-        click.echo(f"{prefix}{line}")
-    click.echo(f"{prefix}{len(plan.commands)} change(s)")
+    for change in plan.changes:
+        click.echo(change)
+    click.echo(report.summary(len(plan.changes), dry_run=dry_run))
 
 
 def _choose(prompt: str, options: list[str], current: str | None, *, none_label: str) -> str | None:

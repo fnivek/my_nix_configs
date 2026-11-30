@@ -17,6 +17,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from gh_todoist_sync import report
 from gh_todoist_sync.todoist import Command, TaskInfo, Workspace
 
 if TYPE_CHECKING:
@@ -48,22 +49,22 @@ class Wanted:
 
 @dataclass
 class Plan:
-    """Commands to send plus a readable line for each.
+    """Commands to send plus a description of each changed task.
 
     Attributes:
         commands: Sync API commands in order.
-        lines: One human readable line per change.
+        changes: One text block per changed task, see :mod:`gh_todoist_sync.report`.
         warnings: Problems that did not stop the plan.
     """
 
     commands: list[Command] = field(default_factory=list)
-    lines: list[str] = field(default_factory=list)
+    changes: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
-    def add(self, command: Command, line: str) -> None:
-        """Append a command and its description."""
-        self.commands.append(command)
-        self.lines.append(line)
+    def add(self, commands: list[Command], change: str) -> None:
+        """Append the commands for one task and their description."""
+        self.commands.extend(commands)
+        self.changes.append(change)
 
 
 def key_line(url: str) -> str:
@@ -144,10 +145,11 @@ def _desired_labels(config: Config, wanted: Wanted, current: Iterable[str]) -> l
 def _plan_create(config: Config, workspace: Workspace, wanted: Wanted, plan: Plan) -> None:
     item = wanted.item
     title = render_title(wanted.query, item)
+    labels = _desired_labels(config, wanted, ())
     args: dict[str, object] = {
         "content": title,
         "description": key_line(item.url),
-        "labels": _desired_labels(config, wanted, ()),
+        "labels": labels,
     }
     project_name = target_project(config, item)
     project_id = workspace.projects.get(project_name) if project_name else None
@@ -159,8 +161,15 @@ def _plan_create(config: Config, workspace: Workspace, wanted: Wanted, plan: Pla
     if section_id:
         args["section_id"] = section_id
     plan.add(
-        Command("item_add", args, uuid=create_uuid(item.url), temp_id=str(uuid.uuid4())),
-        f"create: {title}",
+        [Command("item_add", args, uuid=create_uuid(item.url), temp_id=str(uuid.uuid4()))],
+        report.describe_create(
+            workspace,
+            title=title,
+            url=item.url,
+            project_id=project_id,
+            section_id=section_id,
+            labels=labels,
+        ),
     )
 
 
@@ -171,24 +180,38 @@ def _plan_update(
     task: TaskInfo,
     plan: Plan,
 ) -> None:
-    item = wanted.item
+    rendered = render_title(wanted.query, wanted.item)
+    title = rendered if task.content != rendered else None
+    desired = _desired_labels(config, wanted, task.labels)
+    labels = desired if set(desired) != set(task.labels) else None
+    section_id = _section_id(config, workspace, task.project_id, wanted)
+    move_to = section_id if section_id and section_id != task.section_id else None
+
+    commands: list[Command] = []
     changes: dict[str, object] = {}
-    title = render_title(wanted.query, item)
-    if task.content != title:
+    if title is not None:
         changes["content"] = title
-    labels = _desired_labels(config, wanted, task.labels)
-    if set(labels) != set(task.labels):
+    if labels is not None:
         changes["labels"] = labels
     if changes:
-        plan.add(
+        commands.append(
             Command("item_update", {"id": task.id, **changes}, uuid=str(uuid.uuid4())),
-            f"update {sorted(changes)}: {title}",
         )
-    section_id = _section_id(config, workspace, task.project_id, wanted)
-    if section_id and section_id != task.section_id:
+    if move_to is not None:
+        commands.append(
+            Command("item_move", {"id": task.id, "section_id": move_to}, uuid=str(uuid.uuid4())),
+        )
+    if commands:
         plan.add(
-            Command("item_move", {"id": task.id, "section_id": section_id}, uuid=str(uuid.uuid4())),
-            f"move to section: {title}",
+            commands,
+            report.describe_update(
+                workspace,
+                task,
+                url=wanted.item.url,
+                title=title,
+                labels=labels,
+                section_id=move_to,
+            ),
         )
 
 
@@ -234,8 +257,8 @@ def build_plan(
     for url, task in by_key.items():
         if url not in wanted:
             plan.add(
-                Command("item_close", {"id": task.id}, uuid=str(uuid.uuid4())),
-                f"complete: {task.content}",
+                [Command("item_close", {"id": task.id}, uuid=str(uuid.uuid4()))],
+                report.describe_done(workspace, task, url=url),
             )
     return plan
 
