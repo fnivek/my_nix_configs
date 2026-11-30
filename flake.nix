@@ -51,6 +51,8 @@
         config.allowUnfree = true;
       };
 
+      localPackages = import ./src/pkgs { inherit pkgs pkgs-unstable; };
+
       # NixOS systems.
       mkHost = hostname: {
         name = hostname;
@@ -115,7 +117,11 @@
         };
     in
     {
-      packages.${system} = import ./src/pkgs { inherit pkgs pkgs-unstable; };
+      packages.${system} = localPackages;
+      devShells.${system}.gh-todoist-sync = import ./src/pkgs/gh-todoist-sync/shell.nix {
+        pkgs = pkgs-unstable;
+        inherit (localPackages) gh-todoist-sync;
+      };
       nixosConfigurations = builtins.listToAttrs (
         builtins.map mkHost [
           "hagrid"
