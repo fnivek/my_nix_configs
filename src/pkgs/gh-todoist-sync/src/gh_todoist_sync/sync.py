@@ -37,6 +37,17 @@ logger = logging.getLogger(__name__)
 KEY_PREFIX = 'gh-todoist-sync: '
 # Fixed namespace so every machine derives the same uuid for the same GitHub item.
 UUID_NAMESPACE = uuid.UUID('5d0f3c8e-3a57-4c39-9a51-1f8b2b0f6c11')
+# The mass-close brake: a run may always close this many tasks. Beyond it, closing more than
+# half of the managed tasks at once needs --allow-mass-close.
+MASS_CLOSE_MIN = 3
+
+
+class MassCloseError(Exception):
+    """
+    A run would close most of the managed tasks at once.
+
+    That usually means a search that matched nothing.
+    """
 
 
 @dataclass(frozen=True)
@@ -60,11 +71,29 @@ class Plan:
     :ivar commands: Sync API commands in order.
     :ivar changes: One text block per changed task, see :mod:`gh_todoist_sync.report`.
     :ivar warnings: Problems that did not stop the plan.
+    :ivar managed: Active tasks the sync manages.
+    :ivar closes: How many of them the plan completes.
     """
 
     commands: list[Command] = field(default_factory=list)
     changes: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    managed: int = 0
+    closes: int = 0
+
+    def mass_close(self) -> str | None:
+        """
+        Describe the closes when they trip the mass-close brake.
+
+        :return: The message for the brake, or ``None`` when the closes are ordinary.
+        """
+        if self.closes < MASS_CLOSE_MIN or self.closes * 2 <= self.managed:
+            return None
+        return (
+            f'This run would complete {self.closes} of {self.managed} managed tasks. A search '
+            'that matches nothing does this. Check the searches with `sync --dry-run`, then run '
+            '`sync --allow-mass-close` if the closes are right.'
+        )
 
     def add(self, commands: list[Command], change: str) -> None:
         """Append the commands for one task and their description."""
@@ -283,6 +312,7 @@ def build_plan(  # noqa: PLR0913 - every input is a distinct piece of state
     now = now or datetime.now(tz=UTC)
     plan = Plan()
     by_key = _active_by_key(active, plan)
+    plan.managed = len(by_key)
     done = _latest_completed(completed)
 
     for url, entry in wanted.items():
@@ -301,6 +331,7 @@ def build_plan(  # noqa: PLR0913 - every input is a distinct piece of state
 
     for url, task in by_key.items():
         if url not in wanted:
+            plan.closes += 1
             plan.add(
                 [Command('item_close', {'id': task.id}, uuid=str(uuid.uuid4()))],
                 report.describe_done(workspace, task, url=url),
@@ -330,11 +361,16 @@ def run_sync(
     todoist: TodoistClient,
     *,
     dry_run: bool,
+    allow_mass_close: bool = False,
 ) -> Plan:
     """
     Fetch both sides, plan, and apply the plan unless ``dry_run``.
 
     GitHub is read first and completely, so a GitHub outage never completes Todoist tasks.
+    A plan that closes most managed tasks is refused unless ``allow_mass_close``, so a search
+    that succeeds with no results never completes everything. A dry run shows it with a warning.
+
+    :raises MassCloseError: The plan trips the mass-close brake on a real run.
     """
     wanted = fetch_wanted(config, github)
     plan = build_plan(
@@ -344,6 +380,11 @@ def run_sync(
         todoist.active_tasks(config.sync_label),
         todoist.completed_tasks(config.sync_label),
     )
+    mass_close = None if allow_mass_close else plan.mass_close()
+    if mass_close is not None and not dry_run:
+        raise MassCloseError(mass_close)
+    if mass_close is not None:
+        plan.warnings.append(mass_close)
     for warning in plan.warnings:
         logger.warning(warning)
     if plan.commands and not dry_run:

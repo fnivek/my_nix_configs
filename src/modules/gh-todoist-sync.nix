@@ -21,11 +21,26 @@ in
         Description = "Sync GitHub Enterprise issues and pull requests into Todoist";
         # Stay idle until `gh-todoist-sync setup` has run on this machine.
         ConditionPathExists = "${configDir}/config.toml";
+        # A failed run (bad credentials, GitHub down, the mass-close brake) shows on the desktop.
+        OnFailure = [ "gh-todoist-sync-failed.service" ];
       };
       Service = {
         Type = "oneshot";
         Environment = [ "GH_TODOIST_SYNC_CONFIG_DIR=${configDir}" ];
         ExecStart = "${lib.getExe gh-todoist-sync} sync";
+      };
+    };
+    services.gh-todoist-sync-failed = {
+      Unit.Description = "Notify that a gh-todoist-sync run failed";
+      Service = {
+        Type = "oneshot";
+        ExecStart = lib.escapeShellArgs [
+          (lib.getExe' pkgs.libnotify "notify-send")
+          "--urgency=critical"
+          "--app-name=gh-todoist-sync"
+          "gh-todoist-sync failed"
+          "See journalctl --user -u gh-todoist-sync"
+        ];
       };
     };
     timers.gh-todoist-sync = {
