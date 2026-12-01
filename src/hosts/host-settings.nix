@@ -19,6 +19,11 @@ let
         default = true;
         description = "Suspend the machine after a long idle period.";
       };
+      hostsAssistantVm = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Runs the assistant VM: its commands (start-vm, ...) go on PATH.";
+      };
     };
   };
 in

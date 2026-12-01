@@ -9,13 +9,24 @@ In additon I use [nix-direnv](https://github.com/nix-community/nix-direnv) an ex
 When you cd into the directory it automatically activates the deterministic environment.
 
 The shell lives in [my_nix_configs](https://github.com/fnivek/my_nix_configs) as `devShells.<system>.kev-dev`.
-Use it in a project's `.envrc`:
+Point a project's `.envrc` at your local checkout, so the shell matches the system you switched to:
+
+```
+use flake "$HOME/projects/my_nix_configs#kev-dev"
+```
+
+The shell follows whatever branch that checkout has, so switch back to `main` after testing a branch.
+Run `kevdev-refresh` after editing the shell or switching branches: nix-direnv only notices changes to
+`flake.nix` and `flake.lock` on its own.
+
+Where there is no local checkout, or in a shared repo, use GitHub instead, and `kevdev-refresh --github`
+to pick up new pushes:
 
 ```
 use flake github:fnivek/my_nix_configs#kev-dev
 ```
 
-or once with `nix develop github:fnivek/my_nix_configs#kev-dev`.
+Or enter it once with `nix develop ~/projects/my_nix_configs#kev-dev`.
 
 ## Environment
 ### Helix - modal editor

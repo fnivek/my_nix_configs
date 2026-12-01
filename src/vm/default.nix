@@ -3,8 +3,18 @@
 { pkgs }:
 let
   # Shared by every command: where the VM lives and how to reach it.
+  # The disk holds the assistant and its memory, so it is user data: it lives in the XDG data
+  # directory, as libvirt's session VMs do. VM_DIR overrides it.
   common = ''
-    VM_DIR="''${VM_DIR:-$PWD/.vm}"
+    vm_dir_set=''${VM_DIR+1}
+    VM_DIR="''${VM_DIR:-''${XDG_DATA_HOME:-$HOME/.local/share}/assistant-vm}"
+    # VMs used to live in ./.vm of the folder a command ran from. Refuse to act on an empty new
+    # folder beside an old VM: start-vm would boot a fresh VM next to it.
+    if [ -z "$vm_dir_set" ] && [ -f "$PWD/.vm/disk.qcow2" ] && [ ! -f "$VM_DIR/disk.qcow2" ]; then
+      echo "!! Found a VM in $PWD/.vm but none in $VM_DIR." >&2
+      echo "!! Move it there (see src/vm/README.md), or use it in place: VM_DIR=$PWD/.vm" >&2
+      exit 1
+    fi
     SSH_PORT="''${VM_SSH_PORT:-2222}"
     PIDFILE="$VM_DIR/qemu.pid"
     # shellcheck disable=SC2034  # not every command uses every shared variable
