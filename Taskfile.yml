@@ -1,6 +1,12 @@
 version: '3'
 
 tasks:
+  default:
+    desc: List all of the commands you can run.
+    silent: true
+    cmds:
+      - task --list
+
   watch:
     desc: Run all checks whenever a change occurs.
     cmds:

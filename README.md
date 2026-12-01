@@ -2,7 +2,7 @@
 This repo contains all of my configurations for all of the things I do.
 
 ## Common tasks
-`task --list` shows every task. The everyday ones:
+`task` or `task --list` shows every task. The everyday ones:
 
 | Task | Does |
 |---|---|
