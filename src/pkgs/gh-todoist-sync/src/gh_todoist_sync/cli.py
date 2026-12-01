@@ -26,7 +26,7 @@ from gh_todoist_sync.config import (
     save_token,
 )
 from gh_todoist_sync.github import GitHubClient, GitHubError, GitHubItem
-from gh_todoist_sync.sync import run_sync
+from gh_todoist_sync.sync import MassCloseError, run_sync
 from gh_todoist_sync.todoist import TodoistClient, TodoistError
 
 KEEP_DEFAULT = 0
@@ -62,8 +62,13 @@ def main(ctx: click.Context, config_dir: Path | None, *, verbose: bool) -> None:
 
 @main.command()
 @click.option("--dry-run", is_flag=True, help="Print the changes without making them.")
+@click.option(
+    "--allow-mass-close",
+    is_flag=True,
+    help="Complete more than half of the managed tasks in one run.",
+)
 @click.pass_context
-def sync(ctx: click.Context, *, dry_run: bool) -> None:
+def sync(ctx: click.Context, *, dry_run: bool, allow_mass_close: bool) -> None:
     """Bring Todoist in line with GitHub once."""
     config_dir = _config_dir(ctx)
     try:
@@ -71,8 +76,14 @@ def sync(ctx: click.Context, *, dry_run: bool) -> None:
         token = load_token(config_dir)
         github = ctx.obj["github_factory"](config.github_host)
         todoist = ctx.obj["todoist_factory"](token)
-        plan = run_sync(config, github, todoist, dry_run=dry_run)
-    except (ConfigError, GitHubError, TodoistError) as error:
+        plan = run_sync(
+            config,
+            github,
+            todoist,
+            dry_run=dry_run,
+            allow_mass_close=allow_mass_close,
+        )
+    except (ConfigError, GitHubError, MassCloseError, TodoistError) as error:
         raise click.ClickException(str(error)) from error
     for change in plan.changes:
         click.echo(change)

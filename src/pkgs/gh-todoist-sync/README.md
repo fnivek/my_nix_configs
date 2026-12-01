@@ -38,6 +38,7 @@ Two machines with different mappings would keep undoing each other's section mov
 | `gh-todoist-sync projects` | Which Todoist project new tasks go to, rules in the order tried (reads only `config.toml`) |
 | `gh-todoist-sync --help` | Every option |
 | `systemctl --user list-timers gh-todoist-sync` | When it runs next |
+| `gh-todoist-sync sync --allow-mass-close` | Sync even when it completes most tasks at once |
 | `journalctl --user -u gh-todoist-sync` | What each run did |
 
 ## What a run prints
@@ -180,7 +181,14 @@ Title placeholders: `{repo}`, `{repo_url}`, `{number}`, `{title}`, `{url}`, `{ki
   runs a uuid only once, so two machines never make duplicates. Other changes write the same
   values from either machine. The timer adds up to 2 minutes of random delay.
 - **Failures.** If any GitHub search fails, the run stops before touching Todoist, so an outage
-  never completes your tasks. The run exits non-zero and the journal shows why.
+  never completes your tasks. The run exits non-zero and the journal shows why. A failed timer
+  run also shows a desktop notification (`gh-todoist-sync-failed.service`, through
+  `notify-send`), so broken credentials surface the same day.
+- **Mass-close brake.** A search that succeeds but matches nothing (an edited query, a search
+  index hiccup) would complete every task. So a run that would complete more than half of the
+  managed tasks, and at least 3, stops before touching Todoist and exits non-zero. `sync
+  --dry-run` shows those closes with a warning. When they are right (you really finished most
+  of them), run `gh-todoist-sync sync --allow-mass-close` once.
 
 ## Development
 
