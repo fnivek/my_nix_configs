@@ -36,6 +36,11 @@ jobs:
             echo "flake.lock is already current"
             exit 0
           fi
+          # Credit the commit to the github-actions[bot] account. GitHub links commits to accounts
+          # by email, and noreply addresses take the form <account id>+<login>: 41898282 is the
+          # bot's id. GitHub's docs, and the same pair in actions/checkout's README:
+          # https://docs.github.com/en/account-and-profile/reference/email-addresses-reference#your-noreply-email-address
+          # https://github.com/actions/checkout#push-a-commit-using-the-built-in-token
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
