@@ -103,6 +103,22 @@ tasks:
     cmds:
       - nix flake check
 
+  test-i3:
+    desc: Run the i3 scripts' regression tests (src/pkgs/i3-scripts/tests) in a virtual X display.
+    vars:
+      PACKAGE:
+        sh: nix build --no-link --print-out-paths .#i3-scripts
+      TESTS:
+        sh: ls src/pkgs/i3-scripts/tests/*.sh | grep -v /lib.sh
+    cmds:
+      # The bogus I3SOCK stands in for the one an i3 session exports: the tests must ignore it and use only
+      # the i3 they start, or they would drive (and exit) the i3 of the session running them.
+      - for: {var: TESTS}
+        cmd: >-
+          I3SOCK=/nonexistent/i3-of-the-calling-session
+          nix shell --inputs-from . nixpkgs#i3 nixpkgs#xvfb-run nixpkgs#xterm
+          -c xvfb-run -a {{ .ITEM }} {{ .PACKAGE }}
+
   update:
     desc: Updates all flake inputs.
     cmds:
