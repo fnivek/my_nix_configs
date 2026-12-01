@@ -1,0 +1,142 @@
+# Dev shells
+
+Every dev shell in this repo is built by one mechanism, `mkKevShell`, so they all work the same
+way. Adapted from the work repo's project-specific shells.
+
+| Shell | For |
+|---|---|
+| `kev-dev` | Any project: every language below, plus Python's standard toolset |
+| `default` | This repo (`nix develop` at the root): every language and the repo's tools |
+| `<python package>` | One Python package (`i3-scripts`, `gh-todoist-sync`): its pinned Python with the package installed editable, plus the editor layer |
+| `vm` | The assistant VM commands (see `src/vm/README.md`) |
+| `example-devcontainer` | Template for a project whose toolchain lives in a team dev container |
+
+## Using a shell
+
+`.envrc` in the project, pointing at your local checkout, so the shell matches the system you
+switched to:
+
+```bash
+use flake "$HOME/src/my_nix_configs#kev-dev"
+```
+
+Then `direnv allow`. Without a local checkout, `use flake github:fnivek/my_nix_configs#kev-dev`,
+and `kevdev-refresh --github` to pick up new pushes. Run `kevdev-refresh` after editing a shell or
+switching branches: nix-direnv only notices changes to `flake.nix` and `flake.lock` on its own. Or
+enter a shell once with `nix develop ~/src/my_nix_configs#<shell>`.
+
+## What entering a shell does
+
+- Puts the base tools (`base.nix`: Helix, git, task, direnv, ...) and the tools of the shell's
+  languages on PATH, with the project's own environment when the shell has one (`inputsFrom`).
+- Writes `.helix/config.toml` and `.helix/languages.toml` in the directory you entered from:
+  `helix.nix` defaults, then each language's settings, then the shell's own overrides.
+- Adds those files, `.envrc` and `.direnv` to `.git/info/exclude`, anchored at that directory.
+  Never the shared `.gitignore`, and nothing shows in `git status`.
+
+Do not edit generated files: they are rewritten on the next entry. Change the Nix files instead.
+
+## A project's standards stay in the project
+
+Shells generate only personal files: the Helix config and a devcontainer's `devcontainer.json`.
+A project's standards, such as `pyproject.toml` (ruff, mypy, pytest), `.clang-format`,
+`.clang-tidy`, `.clangd`, live in the project's repo and are versioned with it. The tools a shell
+provides read them there: ruff's server reads the nearest `pyproject.toml`, clangd reads
+`.clang-format` and `.clang-tidy`. So the editor, the command line and CI apply the same rules.
+
+## Adding a shell
+
+A general shell is one entry in `shells.nix`:
+
+```nix
+my-project = mkKevShell {
+  name = "my-project";
+  languages = [ "cpp" "python" ];   # files in languages/
+  packages = [ pkgs.cmake ];        # more tools
+  helix.config.editor.rulers = [ 120 ];   # overrides, same shape as helix.nix
+};
+```
+
+A shell around one package or tool (a Python package, the VM) is made in `flake.nix`, from the
+package's own environment: `mkKevShell { name; languages; inputsFrom = [ package.devShell ]; }`.
+Every Python package gets one on its own (see CONTRIBUTING.md).
+
+`mkKevShell` arguments, all optional except `name`: `languages`, `packages`, `inputsFrom`,
+`helix`, `files` (more generated files, `{ path; format = "toml" | "json"; data; }`),
+`gitExcludes`, `shellHook`, and anything else `mkShell` takes.
+
+## Adding a language
+
+Add `languages/<name>.nix`. It is found on its own, with no other file to edit:
+
+```nix
+{ pkgs, pkgs-stable, ... }:
+{
+  packages = [ pkgs.some-language-server ];        # tools on PATH
+  helix.languages.language = [ { name = "..."; auto-format = true; } ];   # optional
+  helix.languages.language-server = { };          # optional
+  vscodeExtensions = [ "publisher.extension" ];   # for devcontainer.json, optional
+}
+```
+
+Languages today: bash, cpp, docker, json, markdown, nix, python, toml, xml (with URDF and xacro),
+yaml. Not yet: rust, tcl, SystemRDL, ROS 2 tooling on the host. Each is one file when needed (the
+work repo has the SystemRDL language server and grammar).
+
+## Dev containers
+
+For a project whose toolchain lives in a team image, `mkDevcontainerShell` generates
+`.devcontainer/devcontainer.json` and runs Helix inside the container through a `/nix` mount:
+
+```nix
+my-project = mkDevcontainerShell {
+  name = "my-project";
+  image = "team_dev_image:latest";
+  prefix = "mp";                         # names the commands
+  containerWorkspace = "/path/in/container";
+  languages = [ "cpp" "python" ];        # Helix settings, and the json's VS Code extensions
+  nixTools = [ pkgs.ripgrep ];           # personal tools on PATH inside the container
+  # optional: hxName, remoteUser, workspaceFolder, shellInit, extraPackages, helix, devcontainer
+};
+```
+
+Commands, named from `prefix`: `<prefix>-up`, `<prefix>-stop`, `<prefix>-refresh` (recreate after
+an image or json change), `<prefix>hx` (Helix in the container), `<prefix>-shell`,
+`<prefix>dock <cmd>` (run anything in it).
+
+The generated json is team-shaped and Nix-free, so it can be committed for teammates who use VS
+Code or the devcontainer CLI. The personal mounts (`/nix`, the Helix config, X11) are added by
+`<prefix>-up`, never written into the json. `mkRos2Shell` specializes it for a ROS 2 workspace
+(`/ws` layout, persistent build, install and log, colcon with a compile database, ament-style
+formatting, ROS-sourced pylsp, `ros-build`). `example-devcontainer` is a working template.
+
+## Adding a kind of shell
+
+A new kind (a MoveIt Pro workspace, a shell around a Makefile project, ...) is a new file in
+`lib/` built on `mkKevShell` or `mkDevcontainerShell`, exported from `default.nix`. The existing
+kinds do not change. `lib/ros2.nix` is the example.
+
+## Where tools go
+
+From the work repo. Three questions decide it: who needs it (the team: the project's repo or
+image. Just me: here), where it runs (host: shell packages. Container: the image or `nixTools`),
+and does it need the container's environment (its Python packages, ROS libraries, apt packages:
+then the image, no exceptions).
+
+| What | Where |
+|---|---|
+| Compilers, debuggers, build tools | The team image (or the project's flake) |
+| Linters and formatters CI enforces | The team image, so the editor matches CI exactly |
+| Their settings (`pyproject.toml`, `.clang-format`) | The project's repo |
+| LSPs that inspect the environment (pylsp, clangd in a container) | Where the environment is: the image, or the project's shell |
+| Self-contained personal tools (ripgrep, lazygit) | `nixTools`, or a shell's `packages` |
+| Editor behavior for every project | `helix.nix` |
+| Editor behavior for one language | `languages/<name>.nix` |
+| Editor behavior for one project | The shell's `helix` argument |
+| Secrets, licenses, user identity | The host environment. Never here, never in the json |
+
+## Checks
+
+`nix flake check` runs `tests.nix`: entering a shell in a repo subfolder writes the merged files
+and excludes exactly those paths once, a devcontainer json carries the image and the languages'
+extensions and no store paths, an unknown language is an error, and kev-dev's main tools start.
