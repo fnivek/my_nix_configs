@@ -5,7 +5,8 @@
 # passes only what is specific to it (dependencies, wrapper arguments). Everything else is here:
 # - build: hatchling, from pyproject.toml (name, version and description are read from it)
 # - checks, all part of the build: ruff check, ruff format --check, mypy, pytest with branch coverage,
-#   and ROS 2 compliance: ROS's own flake8 config (ros-style/) and ament_pep257's pydocstyle rules.
+#   and ROS 2 compliance: ROS's own flake8 config (ros-style/), ament_pep257's pydocstyle rules and
+#   ament_copyright (every file carries the copyright line and the Apache-2.0 header).
 #   The standard follows ROS 2's Python style and may be stricter, never in conflict
 # - the floor: the build refuses a pyproject.toml weaker than ruff `ALL`, mypy `strict`, 90% branch
 #   coverage, ROS 2 line length and quotes, so a package can tighten the standard, never loosen it
@@ -74,12 +75,14 @@ let
     flake8-import-order
     flake8-quotes
     pydocstyle
+    (python3Packages.callPackage ./ros-style/ament-copyright.nix { })
   ];
   # ament_pep257's ignore list: every other pydocstyle rule applies.
   amentPep257Ignore = "D100,D101,D102,D103,D104,D105,D106,D107,D203,D212,D404";
   rosLint = ''
     flake8 --config ${./ros-style/ament_flake8.ini} src tests
     pydocstyle --ignore=${amentPep257Ignore} src tests
+    ament_copyright src tests
   '';
 
   testTools = [

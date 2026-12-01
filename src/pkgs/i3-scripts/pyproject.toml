@@ -8,6 +8,7 @@ version = "0.2.0"
 description = "Kevin's i3 helpers: grouped workspaces and a window focus history."
 readme = "README.md"
 requires-python = ">=3.12"
+license = "Apache-2.0"
 authors = [{ name = "Kevin French" }]
 dependencies = ["click>=8.1", "i3ipc>=2.2"]
 

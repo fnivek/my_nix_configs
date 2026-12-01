@@ -47,6 +47,11 @@ pass (`.github/workflows/update.yml`). A run that fails leaves main as it was.
 * [ ] Switch to flake parts
 * [ ] Allow systems to use custom home.nix files
 
+## License
+
+Apache-2.0, see [LICENSE](LICENSE). Source files carry the header, and the build checks it
+([CONTRIBUTING.md](CONTRIBUTING.md#ros-2-style)).
+
 ## Packages
 Tools built from this repo live in `src/pkgs/`, each with its own README.
 * `gh-todoist-sync`: GitHub Enterprise issues and PRs into Todoist, on the MSS01 hosts. See

@@ -89,18 +89,23 @@ Stricter than ROS: docstrings are required (ROS ignores D100 to D107), mypy is s
 has a floor.
 
 **Compliance check:** the build also runs ROS's own configuration: flake8 with
-`src/pkgs/ros-style/ament_flake8.ini` (copied from ament_lint, with every plugin nixpkgs has) and
-pydocstyle with ament_pep257's ignore list. `ros-lint` runs it in the dev shell. If ruff and ROS
-ever disagree, the build fails.
+`src/pkgs/ros-style/ament_flake8.ini` (copied from ament_lint, with every plugin nixpkgs has),
+pydocstyle with ament_pep257's ignore list, and ament_copyright (built from the same ament_lint
+commit, `src/pkgs/ros-style/ament-copyright.nix`). `ros-lint` runs it in the dev shell. If ruff and
+ROS ever disagree, the build fails.
 
-Also, by convention: `# Copyright <year> Kevin French` on every file, per-file ignores only in
-`tests/` and each with a reason. Start a new package by
+**License:** the repo is Apache-2.0 (`LICENSE`), the ROS default. Every source file starts with
+`# Copyright <year> Kevin French` and the Apache-2.0 header, which ament_copyright checks.
+`ament_copyright --add-missing "Kevin French" apache2 <path>` adds both to a new file in the dev
+shell. Each `pyproject.toml` sets `license = "Apache-2.0"`.
+
+Also, by convention: per-file ignores only in `tests/` and each with a reason. Start a new package by
 copying `src/pkgs/i3-scripts/pyproject.toml` and changing the name, scripts and dependencies.
 
 ### The build is the check
 
-`nix build .#<name>` runs ruff check, ruff format --check, mypy, the ROS compliance check and
-pytest with the coverage floor.
+`nix build .#<name>` runs ruff check, ruff format --check, mypy, the ROS compliance check (with
+the license headers) and pytest with the coverage floor.
 A finding fails the build like a failing test. `nix flake check` builds every package, so CI runs
 all of it.
 
