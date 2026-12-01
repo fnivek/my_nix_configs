@@ -57,7 +57,9 @@ jobs:
 
   merge:
     needs: [update, ci]
-    if: github.event_name != 'pull_request'
+    # Only a run on main may move main. A manual run on another branch would otherwise
+    # fast-forward main onto that branch's unreviewed commits. A PR run is a dry run.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
