@@ -5,23 +5,22 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-import subprocess
 from pathlib import Path
+import subprocess
 
 import click
-
 from gh_todoist_sync import __version__, report
 from gh_todoist_sync.config import (
     ANY_STATUS,
-    CONFIG_FILE_NAME,
-    DEFAULT_QUERIES,
-    NO_STATUS,
     Config,
+    CONFIG_FILE_NAME,
     ConfigError,
-    QueryConfig,
     default_config_dir,
+    DEFAULT_QUERIES,
     load_config,
     load_token,
+    NO_STATUS,
+    QueryConfig,
     save_config,
     save_token,
 )
@@ -30,39 +29,39 @@ from gh_todoist_sync.sync import run_sync
 from gh_todoist_sync.todoist import TodoistClient, TodoistError
 
 KEEP_DEFAULT = 0
-NO_SECTION = "-"
+NO_SECTION = '-'
 
 
 def _config_dir(ctx: click.Context) -> Path:
-    config_dir: Path = ctx.obj["config_dir"]
+    config_dir: Path = ctx.obj['config_dir']
     return config_dir
 
 
 @click.group()
 @click.version_option(__version__)
 @click.option(
-    "--config-dir",
+    '--config-dir',
     type=click.Path(file_okay=False, path_type=Path),
-    envvar="GH_TODOIST_SYNC_CONFIG_DIR",
+    envvar='GH_TODOIST_SYNC_CONFIG_DIR',
     default=None,
-    help="Directory holding config.toml and the Todoist token.",
+    help='Directory holding config.toml and the Todoist token.',
 )
-@click.option("-v", "--verbose", is_flag=True, help="Log debug detail.")
+@click.option('-v', '--verbose', is_flag=True, help='Log debug detail.')
 @click.pass_context
 def main(ctx: click.Context, config_dir: Path | None, *, verbose: bool) -> None:
     """Sync GitHub Enterprise issues and pull requests into Todoist."""
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO,
-        format="%(levelname)s %(message)s",
+        format='%(levelname)s %(message)s',
     )
     ctx.ensure_object(dict)
-    ctx.obj["config_dir"] = config_dir or default_config_dir()
-    ctx.obj.setdefault("github_factory", GitHubClient)
-    ctx.obj.setdefault("todoist_factory", TodoistClient)
+    ctx.obj['config_dir'] = config_dir or default_config_dir()
+    ctx.obj.setdefault('github_factory', GitHubClient)
+    ctx.obj.setdefault('todoist_factory', TodoistClient)
 
 
 @main.command()
-@click.option("--dry-run", is_flag=True, help="Print the changes without making them.")
+@click.option('--dry-run', is_flag=True, help='Print the changes without making them.')
 @click.pass_context
 def sync(ctx: click.Context, *, dry_run: bool) -> None:
     """Bring Todoist in line with GitHub once."""
@@ -70,8 +69,8 @@ def sync(ctx: click.Context, *, dry_run: bool) -> None:
     try:
         config = load_config(config_dir / CONFIG_FILE_NAME)
         token = load_token(config_dir)
-        github = ctx.obj["github_factory"](config.github_host)
-        todoist = ctx.obj["todoist_factory"](token)
+        github = ctx.obj['github_factory'](config.github_host)
+        todoist = ctx.obj['todoist_factory'](token)
         plan = run_sync(config, github, todoist, dry_run=dry_run)
     except (ConfigError, GitHubError, TodoistError) as error:
         raise click.ClickException(str(error)) from error
@@ -90,7 +89,8 @@ def _load(ctx: click.Context) -> Config:
 @main.command()
 @click.pass_context
 def sections(ctx: click.Context) -> None:
-    """Print each search's priority, query and the section every status goes to.
+    """
+    Print each search's priority, query and the section every status goes to.
 
     Reads only config.toml: no GitHub or Todoist calls. Searches run top to bottom and an item
     takes the first one it matches. '-' means the section is left alone.
@@ -101,7 +101,8 @@ def sections(ctx: click.Context) -> None:
 @main.command()
 @click.pass_context
 def projects(ctx: click.Context) -> None:
-    """Print which Todoist project new tasks go to, in the order the rules are tried.
+    """
+    Print which Todoist project new tasks go to, in the order the rules are tried.
 
     Reads only config.toml. A GitHub project mapping wins over a repository mapping, which wins
     over the default. The project applies when a task is created. Moving it later is yours.
@@ -109,28 +110,30 @@ def projects(ctx: click.Context) -> None:
     click.echo(report.projects_table(_load(ctx)))
 
 
-def _choose(prompt: str, options: list[str], current: str | None, *, none_label: str) -> str | None:
+def _choose(
+    prompt: str, options: list[str], current: str | None, *, none_label: str
+) -> str | None:
     """Ask for one of ``options`` by number. 0 picks ``none_label``, meaning no value."""
-    click.echo(f"\n{prompt}")
-    click.echo(f"  0) {none_label}")
+    click.echo(f'\n{prompt}')
+    click.echo(f'  0) {none_label}')
     for number, option in enumerate(options, start=1):
-        click.echo(f"  {number}) {option}")
+        click.echo(f'  {number}) {option}')
     default = options.index(current) + 1 if current in options else KEEP_DEFAULT
-    choice = click.prompt("Choice", type=click.IntRange(0, len(options)), default=default)
+    choice = click.prompt('Choice', type=click.IntRange(0, len(options)), default=default)
     return options[choice - 1] if choice else None
 
 
 def _ensure_gh_login(github: GitHubClient) -> None:
     if github.is_authenticated():
         return
-    command = ["gh", "auth", "login", "--hostname", github.host, "--scopes", "read:project"]
-    click.echo(f"gh is not logged in to {github.host}.")
+    command = ['gh', 'auth', 'login', '--hostname', github.host, '--scopes', 'read:project']
+    click.echo(f'gh is not logged in to {github.host}.')
     if not click.confirm(f"Run '{' '.join(command)}' now?", default=True):
-        msg = f"Log in with: {' '.join(command)}"
+        msg = f'Log in with: {" ".join(command)}'
         raise click.ClickException(msg)
     subprocess.run(command, check=False)  # noqa: S603 - fixed argument list, no shell
     if not github.is_authenticated():
-        msg = "gh login did not succeed"
+        msg = 'gh login did not succeed'
         raise click.ClickException(msg)
 
 
@@ -139,12 +142,12 @@ def _ensure_token(config_dir: Path) -> str:
         token = load_token(config_dir)
     except ConfigError:
         token = None
-    if token and not click.confirm("Replace the saved Todoist token?", default=False):
+    if token and not click.confirm('Replace the saved Todoist token?', default=False):
         return token
-    click.echo("Todoist token: Settings > Integrations > Developer > API token.")
-    token = click.prompt("Todoist API token", hide_input=True).strip()
+    click.echo('Todoist token: Settings > Integrations > Developer > API token.')
+    token = click.prompt('Todoist API token', hide_input=True).strip()
     path = save_token(config_dir, token)
-    click.echo(f"Saved token to {path} (mode 600).")
+    click.echo(f'Saved token to {path} (mode 600).')
     return token
 
 
@@ -154,7 +157,7 @@ Results = list[tuple[QueryConfig, list[GitHubItem]]]
 def _discover(config: Config, github: GitHubClient) -> Results:
     results: Results = []
     for query in config.queries:
-        click.echo(f"Searching GitHub ({query.name}): {query.search}")
+        click.echo(f'Searching GitHub ({query.name}): {query.search}')
         items = github.search(
             query.search,
             status_field=config.status_field,
@@ -172,9 +175,9 @@ def _offer_default_queries(config: Config) -> Config:
     """Offer the built-in searches when the saved ones differ. Never replaces silently."""
     if config.queries == DEFAULT_QUERIES:
         return config
-    names = ", ".join(query.name for query in DEFAULT_QUERIES)
-    click.echo(f"\nYour searches differ from the built-in ones ({names}).")
-    if click.confirm("Replace your searches with the built-in ones?", default=False):
+    names = ', '.join(query.name for query in DEFAULT_QUERIES)
+    click.echo(f'\nYour searches differ from the built-in ones ({names}).')
+    if click.confirm('Replace your searches with the built-in ones?', default=False):
         return dataclasses.replace(config, queries=DEFAULT_QUERIES)
     return config
 
@@ -188,7 +191,7 @@ def _map_projects(
     mapping: dict[str, str] = {}
     for key in keys:
         choice = _choose(
-            f"{title} '{key}' goes to:", projects, current.get(key), none_label="(skip)"
+            f"{title} '{key}' goes to:", projects, current.get(key), none_label='(skip)'
         )
         if choice:
             mapping[key] = choice
@@ -196,7 +199,8 @@ def _map_projects(
 
 
 def _status_keys(discovered: set[str], current: dict[str, str]) -> list[str]:
-    """Return the statuses to ask about, once each ignoring case, then the two special keys.
+    """
+    Return the statuses to ask about, once each ignoring case, then the two special keys.
 
     A status already in the table keeps its spelling.
     """
@@ -209,9 +213,9 @@ def _status_keys(discovered: set[str], current: dict[str, str]) -> list[str]:
 
 def _describe_status(status: str) -> str:
     if status == NO_STATUS:
-        return "items on no project board"
+        return 'items on no project board'
     if status == ANY_STATUS:
-        return "any other status"
+        return 'any other status'
     return f"status '{status}'"
 
 
@@ -236,8 +240,8 @@ def _map_sections(
 def _map_query_sections(results: Results, known: list[str]) -> tuple[QueryConfig, ...]:
     """Ask, per search, for sections that override the global table."""
     click.echo(
-        "\nA search can have its own sections, checked before the global ones. "
-        "Statuses match ignoring case.",
+        '\nA search can have its own sections, checked before the global ones. '
+        'Statuses match ignoring case.',
     )
     queries: list[QueryConfig] = []
     for query, items in results:
@@ -264,8 +268,8 @@ def _search(config: Config, github: GitHubClient) -> tuple[Config, Results]:
     except GitHubError as error:
         if not config.use_projects:
             raise click.ClickException(str(error)) from error
-        click.echo(f"GitHub search with Projects fields failed: {error}")
-        if not click.confirm("Turn off GitHub Projects support and retry?", default=True):
+        click.echo(f'GitHub search with Projects fields failed: {error}')
+        if not click.confirm('Turn off GitHub Projects support and retry?', default=True):
             raise click.ClickException(str(error)) from error
     config = dataclasses.replace(config, use_projects=False)
     try:
@@ -286,16 +290,16 @@ def setup(ctx: click.Context) -> None:
         raise click.ClickException(str(error)) from error
 
     host = click.prompt(
-        "GitHub Enterprise hostname",
+        'GitHub Enterprise hostname',
         default=existing.github_host if existing else None,
     ).strip()
     config = (
         dataclasses.replace(existing, github_host=host) if existing else Config(github_host=host)
     )
-    github = ctx.obj["github_factory"](host)
+    github = ctx.obj['github_factory'](host)
     _ensure_gh_login(github)
 
-    todoist = ctx.obj["todoist_factory"](_ensure_token(config_dir))
+    todoist = ctx.obj['todoist_factory'](_ensure_token(config_dir))
     try:
         workspace = todoist.workspace()
     except TodoistError as error:
@@ -307,22 +311,22 @@ def setup(ctx: click.Context) -> None:
 
     projects = sorted(workspace.projects)
     default_project = _choose(
-        "Default Todoist project for unmapped items:",
+        'Default Todoist project for unmapped items:',
         projects,
         config.default_project,
-        none_label="Inbox",
+        none_label='Inbox',
     )
     repos = sorted({item.repo for item in items} | set(config.repo_projects))
     gh_projects = sorted({p.project for item in items for p in item.projects})
     known = workspace.section_names()
     if known:
-        click.echo(f"\nYour Todoist sections: {', '.join(known)}")
+        click.echo(f'\nYour Todoist sections: {", ".join(known)}')
     config = dataclasses.replace(
         config,
         default_project=default_project,
-        repo_projects=_map_projects("Repository", repos, config.repo_projects, projects),
+        repo_projects=_map_projects('Repository', repos, config.repo_projects, projects),
         github_projects=_map_projects(
-            "GitHub project",
+            'GitHub project',
             sorted(set(gh_projects) | set(config.github_projects)),
             config.github_projects,
             projects,
@@ -331,10 +335,10 @@ def setup(ctx: click.Context) -> None:
             _status_keys(_statuses(items), config.status_sections),
             config.status_sections,
             known,
-            scope="all searches",
+            scope='all searches',
         ),
         queries=_map_query_sections(results, known),
     )
     save_config(config, config_path)
-    click.echo(f"\nSaved {config_path}. Searches and title templates can be edited there.")
-    click.echo("Preview with: gh-todoist-sync sync --dry-run")
+    click.echo(f'\nSaved {config_path}. Searches and title templates can be edited there.')
+    click.echo('Preview with: gh-todoist-sync sync --dry-run')

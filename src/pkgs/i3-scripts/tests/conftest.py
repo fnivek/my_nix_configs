@@ -3,9 +3,9 @@
 
 from __future__ import annotations
 
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+import tempfile
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,12 +21,12 @@ class FakeCon:
     """A window, or another layout node when it has nodes or another type."""
 
     id: int
-    type: str = "con"
+    type: str = 'con'
     nodes: list[Con] = field(default_factory=list)
     focused: bool = False
     window: int | None = None
-    window_title: str | None = "title"
-    window_class: str | None = "XTerm"
+    window_title: str | None = 'title'
+    window_class: str | None = 'XTerm'
     window_role: str | None = None
     commands: list[str] = field(default_factory=list)
 
@@ -67,7 +67,7 @@ class FakeEvent:
 class FakeConnection:
     """An i3 connection with a fixed tree and workspaces, recording commands and handlers."""
 
-    tree: FakeTree = field(default_factory=lambda: FakeTree(id=0, type="root"))
+    tree: FakeTree = field(default_factory=lambda: FakeTree(id=0, type='root'))
     workspaces: list[Workspace] = field(default_factory=list)
     commands: list[str] = field(default_factory=list)
     handlers: dict[object, Callable[[Connection, WindowEvent], None]] = field(default_factory=dict)
@@ -103,31 +103,31 @@ class FakeConnection:
 
 def info(
     con_id: int,
-    window_class: str = "XTerm",
-    window_title: str = "title",
+    window_class: str = 'XTerm',
+    window_title: str = 'title',
     *,
     focused: bool = False,
-    window_role: str = "",
+    window_role: str = '',
 ) -> ContainerInfo:
     """Return one window of the focus history."""
     return {
-        "id": con_id,
-        "window": con_id,
-        "window_title": window_title,
-        "window_class": window_class,
-        "window_role": window_role,
-        "focused": focused,
+        'id': con_id,
+        'window': con_id,
+        'window_title': window_title,
+        'window_class': window_class,
+        'window_role': window_role,
+        'focused': focused,
     }
 
 
 @pytest.fixture
 def socket_dir() -> Iterator[Path]:
-    """A short directory for Unix sockets, whose paths are limited to about 100 bytes."""
-    with tempfile.TemporaryDirectory(prefix="i3t") as path:
+    """Yield a short directory for Unix sockets, whose paths are limited to about 100 bytes."""
+    with tempfile.TemporaryDirectory(prefix='i3t') as path:
         yield Path(path)
 
 
 @pytest.fixture
 def connection() -> FakeConnection:
-    """A fresh fake i3 connection."""
+    """Return a fresh fake i3 connection."""
     return FakeConnection()

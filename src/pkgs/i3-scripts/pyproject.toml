@@ -26,19 +26,33 @@ test = ["pytest>=8", "pytest-cov>=6"]
 lint = ["ruff>=0.14", "mypy>=1.15"]
 dev = [{ include-group = "test" }, { include-group = "lint" }]
 
+# ROS 2 Python style (ament_flake8, ament_pep257), made stricter by ruff ALL and mypy strict.
 [tool.ruff]
-line-length = 100
+line-length = 99
 target-version = "py312"
-src = ["src", "tests"]
+# ROS import order counts the package itself as third party, so nothing is first party.
+src = []
 
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
   "COM812", # Conflicts with the formatter.
+  "D203",   # ROS (ament_pep257): no blank line before a class docstring (D211).
+  "D212",   # ROS (ament_pep257): a multi-line summary starts on the second line (D213).
 ]
 
-[tool.ruff.lint.pydocstyle]
-convention = "google"
+[tool.ruff.format]
+quote-style = "single" # ROS: single quotes unless escaping is needed.
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = "single"
+
+# ROS (flake8-import-order, google style): `import x` and `from x import y` sorted together by
+# module, names sorted case-insensitively.
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+order-by-type = false
+detect-same-package = false
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = [

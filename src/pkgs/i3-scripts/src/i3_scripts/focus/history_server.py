@@ -3,17 +3,16 @@
 
 from __future__ import annotations
 
+from argparse import ArgumentParser
 import json
+from pathlib import Path
 import socket
 import threading
-from argparse import ArgumentParser
-from pathlib import Path
 from typing import TYPE_CHECKING
-
-import i3ipc
 
 from i3_scripts import i3
 from i3_scripts.focus.cli import SOCKET_FILE
+import i3ipc
 
 if TYPE_CHECKING:
     from i3_scripts.i3 import Con, Connection, ContainerInfo, WindowEvent
@@ -24,7 +23,8 @@ REQUEST_WAIT = 0.01
 
 
 class FocusWatcher:
-    """Keeps the window focus history and serves it on a Unix socket.
+    """
+    Keeps the window focus history and serves it on a Unix socket.
 
     Requests: "next" and "last" move through the history and focus that window. A connection that
     sends nothing gets the history as JSON, most recent window first.
@@ -92,9 +92,9 @@ class FocusWatcher:
                 request: str | None = conn.recv(4096).decode()
             except TimeoutError:
                 request = None
-            if request == "next":
+            if request == 'next':
                 self.next()
-            elif request == "last":
+            elif request == 'last':
                 self.last()
             elif request is None:
                 conn.sendall(json.dumps(self.history()).encode())
@@ -109,29 +109,29 @@ class FocusWatcher:
                 if con is not None:
                     info.append(
                         {
-                            "id": con.id,
-                            "window": con.window,
-                            "window_title": con.window_title or "",
-                            "window_class": con.window_class or "",
-                            "window_role": con.window_role or "",
-                            "focused": con.focused,
+                            'id': con.id,
+                            'window': con.window,
+                            'window_title': con.window_title or '',
+                            'window_class': con.window_class or '',
+                            'window_role': con.window_role or '',
+                            'focused': con.focused,
                         }
                     )
         return info
 
     @staticmethod
     def _is_window(con: Con) -> bool:
-        """A leaf container, the kind that holds a window."""
-        return not con.nodes and con.type == "con"
+        """Return whether con is a leaf container, the kind that holds a window."""
+        return not con.nodes and con.type == 'con'
 
     def _focus(self, window_id: int) -> None:
         """Focus a window from the history, skipping one that has closed since."""
         con = self.i3.get_tree().find_by_id(window_id)
         if con is not None:
-            con.command("focus")
+            con.command('focus')
 
     def next(self) -> None:
-        """Move to the next (more recent) window of the history and focus it."""
+        """Move to the more recent window of the history and focus it."""
         with self.window_list_lock:
             if not self.window_list:
                 return
@@ -139,7 +139,7 @@ class FocusWatcher:
             self._focus(self.window_list[self._current_window_in_history])
 
     def last(self) -> None:
-        """Move to the last (older) window of the history and focus it."""
+        """Move to the older window of the history and focus it."""
         with self.window_list_lock:
             if not self.window_list:
                 return
@@ -151,7 +151,7 @@ class FocusWatcher:
 
 def main() -> None:
     """Run the focus history server."""
-    parser = ArgumentParser(prog="focus_history_server", description=__doc__)
-    parser.add_argument("--socket-file", default=SOCKET_FILE, help="Socket file path")
+    parser = ArgumentParser(prog='focus_history_server', description=__doc__)
+    parser.add_argument('--socket-file', default=SOCKET_FILE, help='Socket file path')
     args, _ = parser.parse_known_args()
     FocusWatcher(args.socket_file).run()

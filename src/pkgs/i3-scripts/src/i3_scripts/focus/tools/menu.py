@@ -24,16 +24,17 @@ class Menu:
 
     def show_menu(self, items: list[str]) -> str:
         """Show items one per line and return the line picked."""
-        menu_input = "\n".join(items).encode()
-        menu_cmd = [self._menu, "-l", str(len(items)), *self._menu_args]
-        menu_result = subprocess.check_output(menu_cmd, input=menu_input)  # noqa: S603 - the user's menu
+        menu_input = '\n'.join(items).encode()
+        menu_cmd = [self._menu, '-l', str(len(items)), *self._menu_args]
+        # The menu command is the user's own choice.
+        menu_result = subprocess.check_output(menu_cmd, input=menu_input)  # noqa: S603
         return menu_result.decode().strip()
 
     def _focus(self, con_id: int) -> None:
         con = self._i3.get_tree().find_by_id(con_id)
         # The window can close while the menu is open.
         if con is not None:
-            con.command("focus")
+            con.command('focus')
 
     def show_menu_app(self, apps: list[App]) -> None:
         """Pick an app by title and focus its window."""
@@ -50,10 +51,10 @@ class Menu:
         infos_by_title = dict(zip(titles_with_suffix, containers_info, strict=True))
         selected_info = infos_by_title.get(self.show_menu(titles_with_suffix))
         if selected_info is not None:
-            self._focus(selected_info["id"])
+            self._focus(selected_info['id'])
 
     def _get_titles_with_app_prefix(self, containers_info: list[ContainerInfo]) -> list[str]:
-        return [App(i).get_title() + ": " + i["window_title"] for i in containers_info]
+        return [App(i).get_title() + ': ' + i['window_title'] for i in containers_info]
 
     def _add_uniqu_suffix(self, titles: list[str]) -> list[str]:
         counters: dict[str, int] = {}
@@ -61,6 +62,6 @@ class Menu:
         for title in titles:
             counters[title] = counters.get(title, 0) + 1
             titles_with_suffix.append(
-                f"{title} ({counters[title]})" if counters[title] > 1 else title
+                f'{title} ({counters[title]})' if counters[title] > 1 else title
             )
         return titles_with_suffix

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import socket
-from typing import TYPE_CHECKING, cast
+from typing import cast, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from i3_scripts.i3 import ContainerInfo
@@ -36,16 +36,16 @@ class Sockets:
             chunks = []
             while chunk := client.recv(4096):
                 chunks.append(chunk)
-        return cast("list[ContainerInfo]", json.loads(b"".join(chunks).decode()))
+        return cast('list[ContainerInfo]', json.loads(b''.join(chunks).decode()))
 
     def _send_cmd(self, cmd: bytes) -> None:
         with self._connect() as client:
             client.sendall(cmd)
 
     def next(self) -> None:
-        """Focus the next (more recent) window in the history."""
-        self._send_cmd(b"next")
+        """Ask the server to focus the more recent window in the history."""
+        self._send_cmd(b'next')
 
     def last(self) -> None:
-        """Focus the last (older) window in the history."""
-        self._send_cmd(b"last")
+        """Ask the server to focus the older window in the history."""
+        self._send_cmd(b'last')

@@ -346,11 +346,11 @@ tasks:
       - "src/**/*.nix"
 
   python-lint:
-    desc: Check every Python package with its own ruff and mypy settings, and that all Python is packaged.
+    desc: Check every Python package with its own ruff and mypy settings and ROS 2's linters, and that all Python is packaged.
     summary: |
       Every .py file must live in a package folder (src/pkgs/<name>/, with a pyproject.toml).
-      Then runs ruff check, ruff format --check and mypy in each package's dev shell, with that
-      package's pyproject.toml. A new package is picked up without editing this task.
+      Then runs ruff check, ruff format --check, mypy and ros-lint in each package's dev shell,
+      with that package's pyproject.toml. A new package is picked up without editing this task.
 
       Usage:
         task python-lint
@@ -369,7 +369,7 @@ tasks:
       - for: {var: PACKAGES}
         cmd: >-
           cd {{.ITEM}} && nix develop {{.ROOT_DIR}}#$(basename {{.ITEM}}) --command
-          sh -c 'ruff check . && ruff format --check . && mypy'
+          sh -c 'ruff check . && ruff format --check . && mypy && ros-lint'
 
   dev-zshell:
     desc: Drop into a zsh with all dev dependencies.

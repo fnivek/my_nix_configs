@@ -6,4 +6,4 @@ from i3_scripts.focus.tools.lists import Lists
 from i3_scripts.focus.tools.menu import Menu
 from i3_scripts.focus.tools.sockets import Sockets
 
-__all__ = ["App", "Lists", "Menu", "Sockets"]
+__all__ = ['App', 'Lists', 'Menu', 'Sockets']

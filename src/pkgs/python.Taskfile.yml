@@ -54,10 +54,10 @@ tasks:
       - echo "HTML report {{.TASKFILE_DIR}}/tests/coverage/html/index.html"
 
   lint:
-    desc: Check lint and formatting with ruff, and types with mypy.
+    desc: Check lint and formatting with ruff, types with mypy, and ROS 2 compliance.
     summary: |
       Runs ruff check, ruff format --check and mypy with the package's pyproject.toml settings,
-      as the Nix build does.
+      then ros-lint (ROS's own flake8 and pydocstyle configuration), as the Nix build does.
 
       Usage:
         task <package>:lint
@@ -65,6 +65,7 @@ tasks:
       - "{{.DEV}} ruff check ."
       - "{{.DEV}} ruff format --check ."
       - "{{.DEV}} mypy"
+      - "{{.DEV}} ros-lint"
 
   format:
     desc: Format the code and apply ruff's safe fixes.
@@ -78,7 +79,7 @@ tasks:
       - "{{.DEV}} ruff check --fix ."
 
   check:
-    desc: Run lint, types and the tests with coverage, as the Nix build does.
+    desc: Run lint, types, ROS compliance and the tests with coverage, as the Nix build does.
     summary: |
       Everything the Nix build checks, in the dev shell, without building the package.
 

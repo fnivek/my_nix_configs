@@ -4,9 +4,11 @@
 # A package folder holds pyproject.toml, README.md, src/<import_name>/ and tests/. Its package.nix
 # passes only what is specific to it (dependencies, wrapper arguments). Everything else is here:
 # - build: hatchling, from pyproject.toml (name, version and description are read from it)
-# - checks, all part of the build: ruff check, ruff format --check, mypy, pytest with branch coverage
+# - checks, all part of the build: ruff check, ruff format --check, mypy, pytest with branch coverage,
+#   and ROS 2 compliance: ROS's own flake8 config (ros-style/) and ament_pep257's pydocstyle rules.
+#   The standard follows ROS 2's Python style and may be stricter, never in conflict
 # - the floor: the build refuses a pyproject.toml weaker than ruff `ALL`, mypy `strict`, 90% branch
-#   coverage, so a package can tighten the standard but never loosen it
+#   coverage, ROS 2 line length and quotes, so a package can tighten the standard, never loosen it
 # - passthru.devShell: the pinned Python with the package installed editable, and the same tools
 #
 # The tool configuration lives in each package's pyproject.toml, so a package stays self-contained:
@@ -15,6 +17,7 @@
   lib,
   python3Packages,
   mkShell,
+  writeShellScriptBin,
 }:
 {
   # The package folder.
@@ -48,11 +51,36 @@ let
       msg = "[tool.coverage.run] branch = true and [tool.coverage.report] fail_under >= 90";
     }
     {
+      ok =
+        (tool.ruff.line-length or 88) <= 99
+        && (tool.ruff.format.quote-style or "") == "single"
+        && (tool.ruff.lint.flake8-quotes.inline-quotes or "") == "single";
+      msg = ''[tool.ruff] line-length <= 99, [tool.ruff.format] quote-style = "single", [tool.ruff.lint.flake8-quotes] inline-quotes = "single" (ROS 2 style)'';
+    }
+    {
       ok = (pyproject.build-system.build-backend or "") == "hatchling.build";
       msg = ''[build-system] build-backend = "hatchling.build"'';
     }
   ];
   failed = builtins.filter (rule: !rule.ok) floor;
+
+  # ROS 2 compliance, with ROS's own configuration. ament_flake8's plugins that nixpkgs lacks
+  # (flake8-builtins, flake8-comprehensions) are covered by ruff's A and C4 rules.
+  rosLintTools = with python3Packages; [
+    flake8
+    flake8-blind-except
+    flake8-class-newline
+    flake8-deprecated
+    flake8-import-order
+    flake8-quotes
+    pydocstyle
+  ];
+  # ament_pep257's ignore list: every other pydocstyle rule applies.
+  amentPep257Ignore = "D100,D101,D102,D103,D104,D105,D106,D107,D203,D212,D404";
+  rosLint = ''
+    flake8 --config ${./ros-style/ament_flake8.ini} src tests
+    pydocstyle --ignore=${amentPep257Ignore} src tests
+  '';
 
   testTools = [
     python3Packages.pytest
@@ -90,6 +118,7 @@ let
         python3Packages.mypy
         python3Packages.ruff
       ]
+      ++ rosLintTools
       ++ testTools;
 
       # Lint and types are part of the build: a finding fails the build like a failing test.
@@ -97,6 +126,7 @@ let
         ruff check --no-cache .
         ruff format --check --no-cache .
         mypy --cache-dir=/dev/null
+        ${rosLint}
       '';
 
       pythonImportsCheck = [ importName ];
@@ -106,7 +136,11 @@ let
       }
       // (args.meta or { });
 
-      passthru.devShell = devShell;
+      passthru = {
+        inherit devShell;
+        # The ROS compliance commands, for the dev shell's `ros-lint`.
+        inherit rosLint;
+      };
     }
   );
 
@@ -116,16 +150,20 @@ let
     _:
     dependencies
     ++ testTools
+    ++ rosLintTools
     ++ [
       python3Packages.hatchling
       python3Packages.mypy
     ]
   );
+  # `ros-lint` in the dev shell runs the same ROS compliance check as the build.
+  ros-lint = writeShellScriptBin "ros-lint" ("set -e\n" + rosLint);
   devShell = mkShell {
     name = "${project.name}-dev";
     packages = [
       python
       python3Packages.ruff
+      ros-lint
     ]
     ++ shellPackages;
 
