@@ -20,6 +20,16 @@ tasks:
     cmds:
       - nix build {{.FLAKE}}#{{.PACKAGE}} --print-build-logs --no-link
 
+  run:
+    desc: "Run the Nix-built main program. Arguments go after --, e.g. task gh-todoist-sync:run -- --help"
+    summary: |
+      Runs the package's main program (meta.mainProgram in package.nix) as built by Nix.
+
+      Usage:
+        task <package>:run -- <arguments>
+    cmds:
+      - nix run {{.FLAKE}}#{{.PACKAGE}} -- {{.CLI_ARGS}}
+
   test:
     desc: Run the unit tests without coverage. Arguments after -- go to pytest.
     summary: |
