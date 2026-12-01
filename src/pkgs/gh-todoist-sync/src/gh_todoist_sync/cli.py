@@ -34,7 +34,8 @@ NO_SECTION = "-"
 
 
 def _config_dir(ctx: click.Context) -> Path:
-    return ctx.obj["config_dir"]
+    config_dir: Path = ctx.obj["config_dir"]
+    return config_dir
 
 
 @click.group()

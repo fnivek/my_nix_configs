@@ -164,8 +164,8 @@ class TodoistClient:
             for project in page:
                 projects.setdefault(project.name, project.id)
         sections: dict[tuple[str, str], str] = {}
-        for page in self._api.get_sections(limit=PAGE_LIMIT):
-            for section in page:
+        for section_page in self._api.get_sections(limit=PAGE_LIMIT):
+            for section in section_page:
                 sections.setdefault((section.project_id, section.name), section.id)
         return Workspace(projects=projects, sections=sections)
 

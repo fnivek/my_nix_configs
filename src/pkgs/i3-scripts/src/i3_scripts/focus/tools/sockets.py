@@ -1,0 +1,51 @@
+# Copyright 2026 Kevin French
+"""Client for the focus history server's Unix socket."""
+
+from __future__ import annotations
+
+import json
+import socket
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from i3_scripts.i3 import ContainerInfo
+
+# Seconds to wait for the server. A stuck server then raises TimeoutError instead of freezing the
+# keybinding that ran the client.
+TIMEOUT = 5.0
+
+
+class Sockets:
+    """Sends requests to the focus history server, one connection per request."""
+
+    def __init__(self, socket_file: str, timeout: float = TIMEOUT) -> None:
+        """Talk to the server listening on socket_file."""
+        self._socket_file = socket_file
+        self._timeout = timeout
+
+    def _connect(self) -> socket.socket:
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.settimeout(self._timeout)
+        client.connect(self._socket_file)
+        return client
+
+    def get_containers_history(self) -> list[ContainerInfo]:
+        """Return the focus history, most recent window first."""
+        with self._connect() as client:
+            # The server closes the connection after the reply, which can exceed one recv().
+            chunks = []
+            while chunk := client.recv(4096):
+                chunks.append(chunk)
+        return cast("list[ContainerInfo]", json.loads(b"".join(chunks).decode()))
+
+    def _send_cmd(self, cmd: bytes) -> None:
+        with self._connect() as client:
+            client.sendall(cmd)
+
+    def next(self) -> None:
+        """Focus the next (more recent) window in the history."""
+        self._send_cmd(b"next")
+
+    def last(self) -> None:
+        """Focus the last (older) window in the history."""
+        self._send_cmd(b"last")

@@ -1,28 +1,78 @@
-[tool.poetry]
-name = "i3_scripts"
-version = "0.1.0"
-description = ""
-authors = ["Kevin French <fnivek@gmail.com>"]
-# readme = "README.md"
-# license = "BSD"
-packages = [
-  { include = "i3_scripts" },
-  { include = "i3_focus" },
-  { include = "i3_focus/tools" }
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "i3-scripts"
+version = "0.2.0"
+description = "Kevin's i3 helpers: grouped workspaces and a window focus history."
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Kevin French" }]
+dependencies = ["click>=8.1", "i3ipc>=2.2"]
+
+[project.scripts]
+workspace = "i3_scripts.workspace:main"
+focus_history_server = "i3_scripts.focus.history_server:main"
+focus_next = "i3_scripts.focus.cli:focus_next"
+focus_last = "i3_scripts.focus.cli:focus_last"
+focus_window = "i3_scripts.focus.cli:focus_window"
+focus_app = "i3_scripts.focus.cli:focus_app"
+focus_current_app_window = "i3_scripts.focus.cli:focus_current_app_window"
+
+# Nix pins the exact versions through flake.lock. These groups are for work outside Nix.
+[dependency-groups]
+test = ["pytest>=8", "pytest-cov>=6"]
+lint = ["ruff>=0.14", "mypy>=1.15"]
+dev = [{ include-group = "test" }, { include-group = "lint" }]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "COM812", # Conflicts with the formatter.
 ]
 
-[tool.poetry.dependencies]
-python = "^3.10"
-i3ipc = "^2.2.1"
-click = "^8.1.7"
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
-[tool.poetry.scripts]
-workspace = 'i3_scripts.workspace:main'
-focus_history_server = 'i3_focus.history_server:main'
-focus_next = 'i3_focus.focus_next:main'
-focus_last = 'i3_focus.focus_last:main'
-focus_window = 'i3_focus.focus_window:main'
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+  "S101",    # pytest asserts.
+  "PLR2004", # Expected values are literal on purpose.
+  "SLF001",  # Tests may reach private helpers.
+]
 
-[build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = [
+  "--strict-markers",
+  "--strict-config",
+  "--import-mode=importlib",
+  "--cov=i3_scripts",
+  "--cov-report=term-missing",
+  "--cov-report=html:tests/coverage/html",
+  "--cov-report=xml:tests/coverage/coverage.xml",
+]
+
+[tool.coverage.run]
+branch = true
+data_file = "tests/coverage/.coverage"
+
+[tool.coverage.report]
+fail_under = 90
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"
+
+# i3ipc ships no type information.
+[[tool.mypy.overrides]]
+module = ["i3ipc", "i3ipc.*"]
+ignore_missing_imports = true

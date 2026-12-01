@@ -1,9 +1,15 @@
 version: '3'
 
+# One entry per Python package, all from the same task file (see CONTRIBUTING.md).
 includes:
   gh-todoist-sync:
-    taskfile: src/pkgs/gh-todoist-sync/Taskfile.yml
+    taskfile: src/pkgs/python.Taskfile.yml
     dir: src/pkgs/gh-todoist-sync
+    vars: {PACKAGE: gh-todoist-sync}
+  i3-scripts:
+    taskfile: src/pkgs/python.Taskfile.yml
+    dir: src/pkgs/i3-scripts
+    vars: {PACKAGE: i3-scripts}
 
 tasks:
   default:
@@ -238,15 +244,19 @@ tasks:
   format:
     desc: Format all nix and Python files.
     summary: |
-      Formats every Nix file with nixfmt and every Python file under src/ with ruff, in place,
-      at 100 columns.
+      Formats every Nix file with nixfmt, and every Python package with ruff in its dev shell
+      (the package's own settings), in place.
 
       Usage:
         task format
+    vars:
+      PACKAGES:
+        sh: git ls-files 'src/pkgs/*/pyproject.toml' | xargs -n1 dirname
     cmds:
       - for: sources
         cmd: nix run --inputs-from . nixpkgs#nixfmt -- {{ .ITEM }}
-      - nix run --inputs-from . nixpkgs#ruff -- format src
+      - for: {var: PACKAGES}
+        cmd: cd {{.ITEM}} && nix develop {{.ROOT_DIR}}#$(basename {{.ITEM}}) --command ruff format .
     sources:
       - "flake.nix"
       - "src/**/*.nix"
@@ -255,7 +265,7 @@ tasks:
     desc: Check if all files meet standards.
     summary: |
       Runs every style check CI runs: nixfmt-check, static-analysis (statix), shell-lint
-      (shellcheck), workflow-lint (actionlint) and python-lint (ruff). Skipped when no source
+      (shellcheck), workflow-lint (actionlint) and python-lint (ruff, mypy). Skipped when no source
       changed since the last pass, unless forced.
 
       Usage:
@@ -272,6 +282,7 @@ tasks:
       - "src/**/*.nix"
       - "src/**/*.sh"
       - "src/**/*.py"
+      - "src/**/pyproject.toml"
       - ".github/workflows/*.yml"
 
   shell-lint:
@@ -335,17 +346,30 @@ tasks:
       - "src/**/*.nix"
 
   python-lint:
-    desc: Check Python files with ruff's default rules and formatter.
+    desc: Check every Python package with its own ruff and mypy settings, and that all Python is packaged.
     summary: |
-      Runs ruff's lint rules and its format check on src/, with ruff.toml's settings (100
-      columns). `task format` fixes formatting.
+      Every .py file must live in a package folder (src/pkgs/<name>/, with a pyproject.toml).
+      Then runs ruff check, ruff format --check and mypy in each package's dev shell, with that
+      package's pyproject.toml. A new package is picked up without editing this task.
 
       Usage:
         task python-lint
-        nix run --inputs-from . nixpkgs#ruff -- check --fix src    # apply the safe fixes
+        task <package>:lint    # one package
+    vars:
+      PACKAGES:
+        sh: git ls-files 'src/pkgs/*/pyproject.toml' | xargs -n1 dirname
     cmds:
-      - nix run --inputs-from . nixpkgs#ruff -- check src
-      - nix run --inputs-from . nixpkgs#ruff -- format --check src
+      - cmd: |
+          loose=$(git ls-files '*.py' | grep -vE "^($(echo '{{.PACKAGES}}' | paste -sd'|'))/" || true)
+          if [ -n "$loose" ]; then
+            echo "$loose"
+            echo "Python must live in a package (src/pkgs/<name>/pyproject.toml), see CONTRIBUTING.md"
+            exit 1
+          fi
+      - for: {var: PACKAGES}
+        cmd: >-
+          cd {{.ITEM}} && nix develop {{.ROOT_DIR}}#$(basename {{.ITEM}}) --command
+          sh -c 'ruff check . && ruff format --check . && mypy'
 
   dev-zshell:
     desc: Drop into a zsh with all dev dependencies.

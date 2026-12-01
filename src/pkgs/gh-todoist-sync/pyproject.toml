@@ -22,7 +22,7 @@ gh-todoist-sync = "gh_todoist_sync.cli:main"
 # Nix pins the exact versions through flake.lock. These groups are for work outside Nix.
 [dependency-groups]
 test = ["pytest>=8", "pytest-cov>=6"]
-lint = ["ruff>=0.14"]
+lint = ["ruff>=0.14", "mypy>=1.15"]
 dev = [{ include-group = "test" }, { include-group = "lint" }]
 
 [tool.ruff]
@@ -55,12 +55,19 @@ addopts = [
   "--strict-config",
   "--import-mode=importlib",
   "--cov=gh_todoist_sync",
-  "--cov-branch",
   "--cov-report=term-missing",
   "--cov-report=html:tests/coverage/html",
   "--cov-report=xml:tests/coverage/coverage.xml",
-  "--cov-fail-under=90",
 ]
 
 [tool.coverage.run]
+branch = true
 data_file = "tests/coverage/.coverage"
+
+[tool.coverage.report]
+fail_under = 90
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"

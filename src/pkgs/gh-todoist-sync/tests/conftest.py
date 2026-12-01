@@ -120,7 +120,7 @@ class FakeGh:
 
 
 def search_page(
-    nodes: list[dict[str, Any]],
+    nodes: list[dict[str, Any] | None],
     *,
     has_next: bool = False,
     cursor: str | None = None,

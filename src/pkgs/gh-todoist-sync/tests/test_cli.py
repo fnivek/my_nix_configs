@@ -39,7 +39,7 @@ REVIEW_GATED = QueryConfig(
 
 
 def _github(*, authenticated: bool = True, search: Any = None) -> mock.Mock:  # noqa: ANN401
-    github = mock.create_autospec(GitHubClient, instance=True)
+    github: mock.Mock = mock.create_autospec(GitHubClient, instance=True)
     github.host = HOST
     github.is_authenticated.return_value = authenticated
     github.search.side_effect = search if search is not None else lambda *_, **__: [ITEM]
