@@ -141,6 +141,7 @@
       checks.${system} =
         (inputs.self.packages.${system} or { })
         // (inputs.self.devShells.${system} or { })
+        // import ./src/pkgs/i3-scripts/tests.nix { inherit pkgs; }
         // {
           kev-dev-tools = (kevDev system).check;
         };

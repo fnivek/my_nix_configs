@@ -12,7 +12,7 @@ This repo contains all of my configurations for all of the things I do.
 | `src/devshells/kev-dev/` | Base dev shell for every machine, e.g. `nix develop github:fnivek/my_nix_configs#kev-dev`, see its README |
 
 ## Common tasks
-`task --list` shows every task. The everyday ones:
+`task` or `task --list` shows every task. The everyday ones:
 
 | Task | Does |
 |---|---|
