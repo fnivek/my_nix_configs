@@ -110,7 +110,10 @@
       # Kevin's base dev environment and its smoke test, for one system.
       kevDev =
         shellSystem:
-        import ./src/devshells/kev-dev { pkgs = import nixpkgs-unstable { system = shellSystem; }; };
+        import ./src/devshells/kev-dev {
+          pkgs = import nixpkgs-unstable { system = shellSystem; };
+          pkgs-stable = import nixpkgs { system = shellSystem; };
+        };
     in
     {
       packages.${system} = import ./src/pkgs/i3-scripts { inherit pkgs; };

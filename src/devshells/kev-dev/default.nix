@@ -1,6 +1,7 @@
 # Kevin's base, non-project-specific dev environment.
 # Exposed by the repo flake as devShells.<system>.kev-dev.
-{ pkgs }:
+# pkgs is nixpkgs-unstable. pkgs-stable is the release nixpkgs, for tools unstable fails to build.
+{ pkgs, pkgs-stable }:
 let
   kevdev-refresh = pkgs.callPackage ./pkgs/kevdev-refresh { };
 in
@@ -72,7 +73,9 @@ rec {
         clang
         clang-tools
         docker-language-server
-        hadolint
+        # Unstable's hadolint fails to build: language-docker wants a newer `time` than its GHC has.
+        # Move it back to unstable once that builds.
+        pkgs-stable.hadolint
         dockerfmt
         marksman
         markdown-oxide
