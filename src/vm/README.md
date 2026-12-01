@@ -14,8 +14,25 @@ nix run github:fnivek/my_nix_configs#start-vm
 | `stop-vm` | Clean ACPI shutdown, `--force` to pull the plug |
 | `reset-vm` | Deletes the VM disk (asks first) |
 
-The VM's disk lives in `$VM_DIR`, which defaults to `./.vm` in the folder you run the command from.
-Always start it from the same folder, or set `VM_DIR`, or you get a fresh VM.
+The VM lives in `$VM_DIR`, by default `~/.local/share/assistant-vm` (`$XDG_DATA_HOME/assistant-vm`),
+so every command finds it from any folder. Its disk holds the assistant and its memory: never run
+`reset-vm` unless you mean it. Set `VM_DIR` to run a second, throwaway VM, with a different
+`VM_SSH_PORT` and a small `VM_MEMORY` so it does not starve the first.
+
+### Moving a VM from an old `./.vm` folder
+Older versions kept the VM in `./.vm` of the folder you started it from. The commands refuse to run
+beside one until it is moved. From that folder:
+
+```
+VM_DIR=$PWD/.vm stop-vm                     # clean shutdown first
+new=~/.local/share/assistant-vm
+mkdir -p ~/.local/share && mv .vm "$new"
+# The disk is an overlay that names its base image by absolute path: point it at the new place.
+base="$new/noble-server-cloudimg-amd64.img"
+nix shell nixpkgs#qemu -c qemu-img rebase -u -F qcow2 -b "$base" "$new/disk.qcow2"
+nix shell nixpkgs#qemu -c qemu-img info --backing-chain "$new/disk.qcow2"   # shows the new base
+start-vm
+```
 
 ## Settings
 Environment variables read by `start-vm`:
