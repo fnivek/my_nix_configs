@@ -10,12 +10,6 @@
         nixpkgs.follows = "nixpkgs";
       };
     };
-    i3_scripts = {
-      url = "github:fnivek/i3_scripts";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-      };
-    };
     nix-colors = {
       url = "github:misterio77/nix-colors";
     };
@@ -35,7 +29,6 @@
       nixpkgs,
       nixpkgs-unstable,
       home-manager,
-      i3_scripts,
       nix-colors,
       pam-shim,
       ...
@@ -115,6 +108,8 @@
         };
     in
     {
+      packages.${system} = import ./src/pkgs/i3-scripts { inherit pkgs; };
+
       nixosConfigurations = builtins.listToAttrs (
         builtins.map mkHost [
           "hagrid"
@@ -134,6 +129,8 @@
 
       # `nix flake check` builds every package and dev shell the flake exposes, instead of only evaluating them.
       checks.${system} =
-        (inputs.self.packages.${system} or { }) // (inputs.self.devShells.${system} or { });
+        (inputs.self.packages.${system} or { })
+        // (inputs.self.devShells.${system} or { })
+        // import ./src/pkgs/i3-scripts/tests.nix { inherit pkgs; };
     };
 }
