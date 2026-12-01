@@ -106,9 +106,22 @@
             isNixOs = false;
           };
         };
+
+      # Kevin's base dev environment and its smoke test, for one system.
+      kevDev =
+        shellSystem:
+        import ./src/devshells/kev-dev {
+          pkgs = import nixpkgs-unstable { system = shellSystem; };
+          pkgs-stable = import nixpkgs { system = shellSystem; };
+        };
     in
     {
       packages.${system} = import ./src/pkgs/i3-scripts { inherit pkgs; };
+
+      # Kevin's base dev environment, e.g. `use flake github:fnivek/my_nix_configs#kev-dev`.
+      devShells = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (shellSystem: {
+        kev-dev = (kevDev shellSystem).shell;
+      });
 
       nixosConfigurations = builtins.listToAttrs (
         builtins.map mkHost [
@@ -131,6 +144,9 @@
       checks.${system} =
         (inputs.self.packages.${system} or { })
         // (inputs.self.devShells.${system} or { })
-        // import ./src/pkgs/i3-scripts/tests.nix { inherit pkgs; };
+        // import ./src/pkgs/i3-scripts/tests.nix { inherit pkgs; }
+        // {
+          kev-dev-tools = (kevDev system).check;
+        };
     };
 }
