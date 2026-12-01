@@ -74,7 +74,7 @@ rec {
         clang-tools
         docker-language-server
         # Unstable's hadolint fails to build: language-docker wants a newer `time` than its GHC has.
-        # Move it back to unstable once that builds.
+        # Move it back to unstable once that builds: issue #38.
         pkgs-stable.hadolint
         dockerfmt
         marksman
