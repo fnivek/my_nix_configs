@@ -3,6 +3,13 @@
 How new work is added to this repo. CI enforces what it can (`task lint`, `task check`,
 `task test-i3`), and the rest is checked in review.
 
+## ROS 2 is the reference style
+
+Code here follows ROS 2's standards, for consistency with ROS work
+([Code style and language versions](https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Contributing-to-code/Code-Style-Language-Versions.html)
+and the [ament_lint](https://github.com/ament/ament_lint) linters). A rule here may be stricter
+than ROS, never in conflict with it: code that passes this repo's checks passes ROS's.
+
 ## Everything is a package
 
 Code lives in a package folder under `src/pkgs/<name>/`, never as a loose file. A package is built
@@ -44,8 +51,12 @@ One tool per job, all pinned by `flake.lock` through nixpkgs-unstable's Python:
 | Tasks | go-task (`task`) |
 | Environment | Nix (the package's dev shell) |
 
-Not used: poetry, setuptools, unittest, black, flake8, pylint and the like. ruff replaces the
-linters and formatters, pytest replaces unittest.
+Not used for development: poetry, setuptools, unittest, black, pylint and the like. ruff replaces
+the linters and formatters, pytest replaces unittest. ROS's own flake8 configuration and
+pydocstyle run only in the build, as the ROS compliance check (below).
+
+Packaging stays PEP 621 with hatchling: ROS's `ament_python` (setup.py and package.xml) is for
+ROS packages, and these are not ROS packages.
 
 ### The floor
 
@@ -58,14 +69,38 @@ The build refuses a `pyproject.toml` weaker than this. A package may be stricter
 | `[tool.mypy] strict` | `true` |
 | `[tool.coverage.run] branch` | `true` |
 | `[tool.coverage.report] fail_under` | at least `90` |
+| `[tool.ruff] line-length` | at most `99` (ROS: ament_flake8) |
+| `[tool.ruff.format] quote-style`, `[tool.ruff.lint.flake8-quotes] inline-quotes` | `"single"` (ROS) |
 
-Also, by convention: line length 100, Google docstrings, `# Copyright <year> Kevin French` on
-every file, per-file ignores only in `tests/` and each with a reason. Start a new package by
+### ROS 2 style
+
+What ROS's Python linters require, and how the ruff settings in `pyproject.toml` match them:
+
+| ROS rule | Source | Here |
+|---|---|---|
+| PEP 8, at most 99 columns | ament_flake8 | ruff `ALL`, `line-length = 99` |
+| Single quotes unless escaping is needed, `"""` docstrings | flake8-quotes | `quote-style = "single"` |
+| Imports in google order: stdlib, then everything else sorted by module, `import x` and `from x import y` together, names case-insensitive | flake8-import-order | `[tool.ruff.lint.isort]` settings, `src = []` |
+| Docstrings: summary on the second line of a multi-line docstring, imperative mood | ament_pep257 | ignore D203 and D212, so D211 and D213 apply |
+| Docstring fields in reST: `:param name:`, `:return:`, `:raises Error:`, `:ivar name:` (not Google `Args:` sections) | ament_pep257 (section rules) | review, and the compliance check |
+| Builtins not shadowed, comprehensions, no bare `except` | flake8-builtins, -comprehensions, -blind-except | ruff A, C4, BLE |
+
+Stricter than ROS: docstrings are required (ROS ignores D100 to D107), mypy is strict, coverage
+has a floor.
+
+**Compliance check:** the build also runs ROS's own configuration: flake8 with
+`src/pkgs/ros-style/ament_flake8.ini` (copied from ament_lint, with every plugin nixpkgs has) and
+pydocstyle with ament_pep257's ignore list. `ros-lint` runs it in the dev shell. If ruff and ROS
+ever disagree, the build fails.
+
+Also, by convention: `# Copyright <year> Kevin French` on every file, per-file ignores only in
+`tests/` and each with a reason. Start a new package by
 copying `src/pkgs/i3-scripts/pyproject.toml` and changing the name, scripts and dependencies.
 
 ### The build is the check
 
-`nix build .#<name>` runs ruff check, ruff format --check, mypy and pytest with the coverage floor.
+`nix build .#<name>` runs ruff check, ruff format --check, mypy, the ROS compliance check and
+pytest with the coverage floor.
 A finding fails the build like a failing test. `nix flake check` builds every package, so CI runs
 all of it.
 
@@ -103,6 +138,14 @@ From the package folder, `task <name>:<task>`:
 | `build` | `nix build`, which runs every check |
 
 Or `nix develop .#<name>` from the package folder and run `pytest`, `mypy`, `ruff` directly.
+
+## C++
+
+C++ follows ROS 2 (Jazzy): C++17, the Google style guide with ROS's changes (100 columns, `.hpp`
+and `.cpp`, open braces on functions and classes, `char * c`), formatted with uncrustify and
+ament's `ament_code_style.cfg`, checked with cpplint and cppcheck, built with `-Wall -Wextra
+-Wpedantic`. The `cpp` dev shell language provides these. Stricter is fine: clang-tidy through
+clangd, with the project's `.clang-tidy`. A project's own configuration files live in the project.
 
 ## Dev shells
 

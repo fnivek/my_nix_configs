@@ -8,9 +8,8 @@ import socket
 import threading
 from typing import TYPE_CHECKING
 
-import pytest
-
 from i3_scripts.focus.tools import Sockets
+import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,19 +35,19 @@ def serve_once(path: Path, handle: Callable[[socket.socket], object]) -> threadi
 
 @pytest.fixture
 def path(socket_dir: Path) -> Path:
-    """The socket path."""
-    return socket_dir / "s"
+    """Return the socket path."""
+    return socket_dir / 's'
 
 
 def test_history_larger_than_one_recv(path: Path) -> None:
     """The client reads the whole reply, not only the first 4 KB."""
-    history = [{"id": i, "window_title": "x" * 200} for i in range(100)]
+    history = [{'id': i, 'window_title': 'x' * 200} for i in range(100)]
     serve_once(path, lambda conn: conn.sendall(json.dumps(history).encode()))
 
     assert Sockets(str(path)).get_containers_history() == history
 
 
-@pytest.mark.parametrize("command", ["next", "last"])
+@pytest.mark.parametrize('command', ['next', 'last'])
 def test_command_is_sent(path: Path, command: str) -> None:
     """Next and last send their name."""
     received: list[bytes] = []
@@ -77,5 +76,5 @@ def test_stuck_server_times_out(path: Path) -> None:
     client.join(3)
     release.set()
 
-    assert not client.is_alive(), "the client hung on a stuck server"
+    assert not client.is_alive(), 'the client hung on a stuck server'
     assert len(errors) == 1

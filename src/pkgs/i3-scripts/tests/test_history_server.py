@@ -9,11 +9,10 @@ import threading
 from typing import TYPE_CHECKING
 from unittest import mock
 
+from i3_scripts.focus import history_server
+from i3_scripts.focus.history_server import FocusWatcher, MAX_WIN_HISTORY
 import i3ipc
 import pytest
-
-from i3_scripts.focus import history_server
-from i3_scripts.focus.history_server import MAX_WIN_HISTORY, FocusWatcher
 from tests.conftest import FakeCon, FakeConnection, FakeEvent
 
 if TYPE_CHECKING:
@@ -22,8 +21,8 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def watcher(socket_dir: Path, connection: FakeConnection) -> FocusWatcher:
-    """A watcher on a fake i3, listening in socket_dir."""
-    return FocusWatcher(str(socket_dir / "s"), connection)
+    """Return a watcher on a fake i3, listening in socket_dir."""
+    return FocusWatcher(str(socket_dir / 's'), connection)
 
 
 def focus(watcher: FocusWatcher, connection: FakeConnection, con_id: int) -> None:
@@ -35,22 +34,24 @@ def focus(watcher: FocusWatcher, connection: FakeConnection, con_id: int) -> Non
 
 def test_subscribes_and_replaces_a_stale_socket(socket_dir: Path) -> None:
     """A socket file left by a previous server is replaced, and both events are watched."""
-    (socket_dir / "s").touch()
+    (socket_dir / 's').touch()
     connection = FakeConnection()
 
-    FocusWatcher(str(socket_dir / "s"), connection)
+    FocusWatcher(str(socket_dir / 's'), connection)
 
     assert set(connection.handlers) == {i3ipc.Event.WINDOW_FOCUS, i3ipc.Event.WINDOW_CLOSE}
 
 
 def test_default_connection_is_the_session_i3(socket_dir: Path) -> None:
     """Without a connection the watcher connects to the session's i3."""
-    with mock.patch("i3_scripts.i3.connect", return_value=FakeConnection()) as connect:
-        FocusWatcher(str(socket_dir / "s"))
+    with mock.patch('i3_scripts.i3.connect', return_value=FakeConnection()) as connect:
+        FocusWatcher(str(socket_dir / 's'))
     connect.assert_called_once_with()
 
 
-def test_focus_records_most_recent_first(watcher: FocusWatcher, connection: FakeConnection) -> None:
+def test_focus_records_most_recent_first(
+    watcher: FocusWatcher, connection: FakeConnection
+) -> None:
     """Focused windows go to the front, without duplicates."""
     for con_id in (1, 2, 3, 1):
         focus(watcher, connection, con_id)
@@ -81,13 +82,13 @@ def test_last_and_next_walk_the_history(watcher: FocusWatcher, connection: FakeC
         focus(watcher, connection, con_id)
 
     watcher.last()
-    assert connection.tree.windows[2].commands == ["focus"]
+    assert connection.tree.windows[2].commands == ['focus']
     focus(watcher, connection, 2)  # i3 reports the focus that last() caused
     watcher.last()
     watcher.last()  # stays on the oldest
-    assert connection.tree.windows[1].commands == ["focus", "focus"]
+    assert connection.tree.windows[1].commands == ['focus', 'focus']
     watcher.next()
-    assert connection.tree.windows[2].commands == ["focus", "focus"]
+    assert connection.tree.windows[2].commands == ['focus', 'focus']
     assert watcher.window_list == [3, 2, 1]
 
 
@@ -98,7 +99,7 @@ def test_empty_history_does_nothing(watcher: FocusWatcher) -> None:
     assert watcher.window_list == []
 
 
-@pytest.mark.parametrize("move", ["last", "next"])
+@pytest.mark.parametrize('move', ['last', 'next'])
 def test_jump_to_a_closed_window_is_skipped(
     watcher: FocusWatcher, connection: FakeConnection, move: str
 ) -> None:
@@ -130,20 +131,20 @@ def test_history_lists_open_windows(watcher: FocusWatcher, connection: FakeConne
 
     assert watcher.history() == [
         {
-            "id": 2,
-            "window": None,
-            "window_title": "",
-            "window_class": "",
-            "window_role": "",
-            "focused": True,
+            'id': 2,
+            'window': None,
+            'window_title': '',
+            'window_class': '',
+            'window_role': '',
+            'focused': True,
         },
         {
-            "id": 1,
-            "window": None,
-            "window_title": "title",
-            "window_class": "XTerm",
-            "window_role": "",
-            "focused": False,
+            'id': 1,
+            'window': None,
+            'window_title': 'title',
+            'window_class': 'XTerm',
+            'window_role': '',
+            'focused': False,
         },
     ]
 
@@ -158,23 +159,23 @@ def request(watcher: FocusWatcher, path: Path, payload: bytes | None) -> bytes:
         if payload is not None:
             client.sendall(payload)
             client.shutdown(socket.SHUT_WR)
-        reply = b"".join(iter(lambda: client.recv(4096), b""))
+        reply = b''.join(iter(lambda: client.recv(4096), b''))
     server.join(5)
     return reply
 
 
 def test_requests(socket_dir: Path, connection: FakeConnection) -> None:
     """Next and last move through the history, silence gets the history, anything else nothing."""
-    watcher = FocusWatcher(str(socket_dir / "s"), connection)
+    watcher = FocusWatcher(str(socket_dir / 's'), connection)
     for con_id in (1, 2):
         focus(watcher, connection, con_id)
 
-    assert request(watcher, socket_dir / "s", b"last") == b""
+    assert request(watcher, socket_dir / 's', b'last') == b''
     assert watcher._current_window_in_history == 1
-    assert request(watcher, socket_dir / "s", b"next") == b""
+    assert request(watcher, socket_dir / 's', b'next') == b''
     assert watcher._current_window_in_history == 0
-    assert request(watcher, socket_dir / "s", b"bogus") == b""
-    assert [i["id"] for i in json.loads(request(watcher, socket_dir / "s", None))] == [2, 1]
+    assert request(watcher, socket_dir / 's', b'bogus') == b''
+    assert [i['id'] for i in json.loads(request(watcher, socket_dir / 's', None))] == [2, 1]
 
 
 def test_server_loop_answers_until_stopped(watcher: FocusWatcher) -> None:
@@ -187,7 +188,7 @@ def test_server_loop_answers_until_stopped(watcher: FocusWatcher) -> None:
         if calls == 3:
             raise StopIteration
 
-    with mock.patch.object(watcher, "_accept", accept), pytest.raises(StopIteration):
+    with mock.patch.object(watcher, '_accept', accept), pytest.raises(StopIteration):
         watcher._launch_server()
     assert calls == 3
 
@@ -196,7 +197,7 @@ def test_run_starts_the_i3_loop_and_the_server(
     watcher: FocusWatcher, connection: FakeConnection
 ) -> None:
     """Run starts both loops in threads."""
-    with mock.patch.object(watcher, "_launch_server") as launch_server:
+    with mock.patch.object(watcher, '_launch_server') as launch_server:
         watcher.run()
     assert connection.ran_main
     launch_server.assert_called_once_with()
@@ -205,9 +206,9 @@ def test_run_starts_the_i3_loop_and_the_server(
 def test_main_uses_the_socket_option() -> None:
     """Main passes --socket-file to the watcher and runs it."""
     with (
-        mock.patch.object(history_server, "FocusWatcher") as watcher_class,
-        mock.patch("sys.argv", ["focus_history_server", "--socket-file", "/x"]),
+        mock.patch.object(history_server, 'FocusWatcher') as watcher_class,
+        mock.patch('sys.argv', ['focus_history_server', '--socket-file', '/x']),
     ):
         history_server.main()
-    watcher_class.assert_called_once_with("/x")
+    watcher_class.assert_called_once_with('/x')
     watcher_class.return_value.run.assert_called_once_with()

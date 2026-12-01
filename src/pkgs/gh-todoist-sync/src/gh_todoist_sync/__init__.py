@@ -3,4 +3,4 @@
 
 from importlib.metadata import version
 
-__version__ = version("gh-todoist-sync")
+__version__ = version('gh-todoist-sync')

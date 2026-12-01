@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, TypedDict, cast
+from typing import cast, Protocol, TYPE_CHECKING, TypedDict
 
 import i3ipc
 
@@ -80,4 +80,4 @@ class ContainerInfo(TypedDict):
 
 def connect() -> Connection:
     """Connect to the i3 of this session."""
-    return cast("Connection", i3ipc.Connection())
+    return cast('Connection', i3ipc.Connection())

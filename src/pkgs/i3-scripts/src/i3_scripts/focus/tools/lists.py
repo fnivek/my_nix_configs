@@ -24,7 +24,7 @@ class Lists:
     @staticmethod
     def find_all_by_focused_app(infos: list[ContainerInfo]) -> list[ContainerInfo]:
         """Return the windows of the focused window's app, or none when no window has focus."""
-        focused_info = next((i for i in infos if i["focused"]), None)
+        focused_info = next((i for i in infos if i['focused']), None)
         if focused_info is None:
             return []
         focused_title = App(focused_info).get_title()
