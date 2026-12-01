@@ -22,6 +22,7 @@
     ./gh.nix
     ./direnv.nix
     ./terminator.nix
+    ./assistant-vm.nix
     nix-colors.homeManagerModules.default
     pam-shim.homeModules.default
   ];
