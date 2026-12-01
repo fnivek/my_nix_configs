@@ -28,17 +28,9 @@ in
 {
   inherit i3-scripts;
 
-  # Ensures only one focus history server is ever running.
-  focus-history-server-launch = pkgs.writeShellApplication {
-    name = "focus_history_server_launch";
-    runtimeInputs = [ i3-scripts ];
-    text = ''
-      # Kill any existing process.
-      pid="$(pgrep -f focus_history_server-wrapped || true)"
-      if [ -n "$pid" ]; then kill -15 "$pid"; fi
-      # Start the server.
-      focus_history_server
-    '';
+  focus-history-server-launch = import ./focus-history-server-launch.nix {
+    inherit pkgs;
+    server = i3-scripts;
   };
 
   toggle-touchpad = pkgs.writeShellApplication {
