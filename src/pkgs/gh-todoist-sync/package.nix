@@ -62,7 +62,7 @@ buildPythonApplication {
   ];
 
   meta = {
-    description = pyproject.project.description;
+    inherit (pyproject.project) description;
     mainProgram = "gh-todoist-sync";
   };
 }
