@@ -1,5 +1,10 @@
 version: '3'
 
+includes:
+  gh-todoist-sync:
+    taskfile: src/pkgs/gh-todoist-sync/Taskfile.yml
+    dir: src/pkgs/gh-todoist-sync
+
 tasks:
   default:
     desc: List all of the commands you can run.

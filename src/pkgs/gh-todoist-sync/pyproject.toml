@@ -1,0 +1,66 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gh-todoist-sync"
+version = "0.1.0"
+description = "One-way sync of GitHub Enterprise issues and pull requests into Todoist."
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Kevin French" }]
+dependencies = [
+  "click>=8.1",
+  "httpx>=0.27",
+  "todoist-api-python>=4.0,<5",
+  "tomli-w>=1.0",
+]
+
+[project.scripts]
+gh-todoist-sync = "gh_todoist_sync.cli:main"
+
+# Nix pins the exact versions through flake.lock. These groups are for work outside Nix.
+[dependency-groups]
+test = ["pytest>=8", "pytest-cov>=6"]
+lint = ["ruff>=0.14"]
+dev = [{ include-group = "test" }, { include-group = "lint" }]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "COM812", # Conflicts with the formatter.
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+  "S101",    # pytest asserts.
+  "PLR2004", # Expected values are literal on purpose.
+  "SLF001",  # Tests may reach private helpers.
+  "S105",    # Fake tokens.
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = [
+  "--strict-markers",
+  "--strict-config",
+  "--import-mode=importlib",
+  "--cov=gh_todoist_sync",
+  "--cov-branch",
+  "--cov-report=term-missing",
+  "--cov-report=html:tests/coverage/html",
+  "--cov-report=xml:tests/coverage/coverage.xml",
+  "--cov-fail-under=90",
+]
+
+[tool.coverage.run]
+data_file = "tests/coverage/.coverage"

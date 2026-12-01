@@ -1,5 +1,8 @@
 _: {
-  imports = [ ../host-settings.nix ];
+  imports = [
+    ../host-settings.nix
+    ../../modules/gh-todoist-sync.nix
+  ];
   config = {
     hostSettings = {
       hasBattery = true;

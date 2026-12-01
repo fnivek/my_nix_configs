@@ -44,6 +44,8 @@
         config.allowUnfree = true;
       };
 
+      localPackages = import ./src/pkgs { inherit pkgs pkgs-unstable; };
+
       # NixOS systems.
       mkHost = hostname: {
         name = hostname;
@@ -118,23 +120,35 @@
       vm = import ./src/vm { pkgs = pkgs-unstable; };
     in
     {
-      packages.${system} = import ./src/pkgs/i3-scripts { inherit pkgs; } // {
-        # Run the assistant in a VM: `nix run github:fnivek/my_nix_configs#start-vm`.
-        inherit (vm)
-          start-vm
-          stop-vm
-          assistant-vm
-          vm-ssh
-          reset-vm
-          ;
-      };
+      packages.${system} =
+        localPackages
+        // import ./src/pkgs/i3-scripts { inherit pkgs; }
+        // {
+          # Run the assistant in a VM: `nix run github:fnivek/my_nix_configs#start-vm`.
+          inherit (vm)
+            start-vm
+            stop-vm
+            assistant-vm
+            vm-ssh
+            reset-vm
+            ;
+        };
 
       # Kevin's base dev environment, e.g. `use flake github:fnivek/my_nix_configs#kev-dev`.
-      devShells = nixpkgs.lib.recursiveUpdate (nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ]
-        (shellSystem: {
-          kev-dev = (kevDev shellSystem).shell;
-        })
-      ) { ${system}.vm = vm.shell; };
+      devShells =
+        nixpkgs.lib.recursiveUpdate
+          (nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (shellSystem: {
+            kev-dev = (kevDev shellSystem).shell;
+          }))
+          {
+            ${system} = {
+              vm = vm.shell;
+              gh-todoist-sync = import ./src/pkgs/gh-todoist-sync/shell.nix {
+                pkgs = pkgs-unstable;
+                inherit (localPackages) gh-todoist-sync;
+              };
+            };
+          };
 
       nixosConfigurations = builtins.listToAttrs (
         builtins.map mkHost [
@@ -160,6 +174,17 @@
         // import ./src/pkgs/i3-scripts/tests.nix { inherit pkgs; }
         // {
           kev-dev-tools = (kevDev system).check;
+          # A failed gh-todoist-sync run must start the desktop notification unit.
+          gh-todoist-sync-units =
+            let
+              units = inputs.self.homeConfigurations."kevinfrench@MSS01-T4".config.xdg.configFile;
+              unit = name: units."systemd/user/${name}.service".source;
+            in
+            pkgs.runCommand "gh-todoist-sync-units" { } ''
+              grep -qx 'OnFailure=gh-todoist-sync-failed.service' ${unit "gh-todoist-sync"}
+              grep -q 'notify-send.*gh-todoist-sync failed' ${unit "gh-todoist-sync-failed"}
+              touch $out
+            '';
         };
     };
 }
