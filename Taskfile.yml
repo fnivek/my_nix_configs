@@ -105,8 +105,11 @@ tasks:
       TESTS:
         sh: ls src/pkgs/i3-scripts/tests/*.sh | grep -v /lib.sh
     cmds:
+      # The bogus I3SOCK stands in for the one an i3 session exports: the tests must ignore it and use only
+      # the i3 they start, or they would drive (and exit) the i3 of the session running them.
       - for: {var: TESTS}
         cmd: >-
+          I3SOCK=/nonexistent/i3-of-the-calling-session
           nix shell --inputs-from . nixpkgs#i3 nixpkgs#xvfb-run nixpkgs#xterm
           -c xvfb-run -a {{ .ITEM }} {{ .PACKAGE }}
 
