@@ -12,7 +12,7 @@ The shell lives in [my_nix_configs](https://github.com/fnivek/my_nix_configs) as
 Point a project's `.envrc` at your local checkout, so the shell matches the system you switched to:
 
 ```
-use flake "$HOME/src/my_nix_configs#kev-dev"
+use flake "$HOME/projects/my_nix_configs#kev-dev"
 ```
 
 The shell follows whatever branch that checkout has, so switch back to `main` after testing a branch.
@@ -26,7 +26,7 @@ to pick up new pushes:
 use flake github:fnivek/my_nix_configs#kev-dev
 ```
 
-Or enter it once with `nix develop ~/src/my_nix_configs#kev-dev`.
+Or enter it once with `nix develop ~/projects/my_nix_configs#kev-dev`.
 
 ## Environment
 ### Helix - modal editor
