@@ -1,11 +1,12 @@
-# Weekly flake input update: update flake.lock, run the full CI on the result, and fast-forward
-# main to it only when every job passes. If main moved meanwhile, the push is refused and the next
-# run tries again. A PR that changes this file runs it as a dry run that never merges.
+# Flake input update every three days: update flake.lock, run the full CI on the result, and
+# fast-forward main to it only when every job passes. If main moved meanwhile, the push is refused
+# and the next run tries again. A PR that changes this file runs it as a dry run that never merges.
 name: update
 
 on:
   schedule:
-    - cron: "0 9 * * 1" # Mondays 09:00 UTC
+    # Days 1, 4, 7, ... of the month at 09:00 UTC. Day 31 is followed by day 1, a one-day gap.
+    - cron: "0 9 */3 * *"
   workflow_dispatch:
   pull_request:
     paths:

@@ -6,7 +6,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # The weekly update (update.yml) runs this same CI on its branch before merging.
+  # The update every three days (update.yml) runs this same CI on its branch before merging.
   workflow_call:
     inputs:
       ref:

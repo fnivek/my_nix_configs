@@ -25,7 +25,7 @@ The everyday ones:
 | `task lint` | Check formatting and static analysis of Nix, Python, shell scripts and workflows, as CI does |
 | `task format` | Fix formatting |
 
-Every Monday CI updates flake.lock, runs every check on it, and merges it into main when all
+Every three days CI updates flake.lock, runs every check on it, and merges it into main when all
 pass (`.github/workflows/update.yml`). A run that fails leaves main as it was.
 
 ## TODO

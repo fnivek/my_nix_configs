@@ -174,7 +174,7 @@ tasks:
     desc: Updates all flake inputs.
     summary: |
       Updates every flake input to its latest revision and rewrites flake.lock. Check the
-      result with `git diff flake.lock` and `task build-all`. CI does this every Monday and
+      result with `git diff flake.lock` and `task build-all`. CI does this every three days and
       merges into main when every check passes (.github/workflows/update.yml).
 
       Usage:
