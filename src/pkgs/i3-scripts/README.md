@@ -4,7 +4,8 @@ For example the `workspace` script navigates through numbered and grouped worksp
 Where grouped workspaces can represent a project.
 
 ## Build
-Built by the repo's flake from `pyproject.toml` (see `default.nix`). From the repo root:
+Built by the repo's flake from `pyproject.toml` (see `default.nix`). `nix flake check` also runs
+the checks in `tests.nix`. From the repo root:
 
 ```
 $ nix build .#i3-scripts
