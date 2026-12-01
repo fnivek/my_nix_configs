@@ -26,9 +26,10 @@ fail() {
   exit 1
 }
 
-# Opens a window titled $1 that stays until cleanup. Its pid is in $last_window.
+# Opens a window titled $1 that stays until cleanup. Its pid is in $last_window. xterm stderr is dropped
+# everywhere: the test shell has no X fonts, so every xterm warns about its font.
 open_window() {
-  xterm -T "$1" -e sleep 600 &
+  xterm -T "$1" -e sleep 600 2>/dev/null &
   last_window=$!
   windows+=("$last_window")
 }
@@ -61,7 +62,8 @@ start_server() {
 check_survives_windows_that_close_at_once() {
   local quick=()
   for _ in $(seq 40); do
-    xterm -e true &
+    # stderr dropped: no X fonts in the test shell, so each xterm would warn (see open_window).
+    xterm -e true 2>/dev/null &
     quick+=($!)
   done
   wait "${quick[@]}" 2>/dev/null || true

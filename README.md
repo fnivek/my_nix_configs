@@ -11,7 +11,7 @@ This repo contains all of my configurations for all of the things I do.
 | `src/pkgs/i3-scripts/` | i3 helper scripts (workspace sets, focus history), see its README |
 
 ## Common tasks
-`task --list` shows every task. The everyday ones:
+`task` or `task --list` shows every task. The everyday ones:
 
 | Task | Does |
 |---|---|
