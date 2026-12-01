@@ -62,6 +62,7 @@ start_server() {
 check_survives_windows_that_close_at_once() {
   local quick=()
   for _ in $(seq 40); do
+    # stderr dropped: no X fonts in the test shell, so each xterm would warn (see open_window).
     xterm -e true 2>/dev/null &
     quick+=($!)
   done
