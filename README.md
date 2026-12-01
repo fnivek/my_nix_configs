@@ -1,15 +1,42 @@
 # Kevin's System Config
 This repo contains all of my configurations for all of the things I do.
 
+## Layout
+| Path | Holds |
+|---|---|
+| `flake.nix` | Entry point: every host, package and dev shell |
+| `src/hosts/<host>/` | One machine. NixOS hosts have `default.nix`, every host has `settings.nix` |
+| `src/hosts/host-settings.nix` | The per-host switches that `settings.nix` sets |
+| `src/modules/` | Home-manager modules shared by every host |
+| `src/pkgs/i3-scripts/` | i3 helper scripts (workspace sets, focus history), see its README |
+| `src/devshells/kev-dev/` | Base dev shell for every machine, e.g. `nix develop github:fnivek/my_nix_configs#kev-dev`, see its README |
+| `src/vm/` | Commands to run the assistant in a VM, e.g. `nix run github:fnivek/my_nix_configs#start-vm`, see its README |
+
+## Common tasks
+`task` or `task --list` shows every task, and `task --summary <task>` its details and usage.
+The everyday ones:
+
+| Task | Does |
+|---|---|
+| `task switch` | Build and activate this machine's config |
+| `task build-all` | Build every host, as CI does |
+| `task check` | Evaluate every host and build every package and dev shell, as CI does |
+| `task test-i3` | Run the i3 scripts' regression tests in a virtual display, as CI does |
+| `task lint` | Check formatting and static analysis of Nix, Python, shell scripts and workflows, as CI does |
+| `task format` | Fix formatting |
+
+Every three days CI updates flake.lock, runs every check on it, and merges it into main when all
+pass (`.github/workflows/update.yml`). A run that fails leaves main as it was.
+
 ## TODO
 * [ ] Check that `targets.genericLinux.enable = true;` for homeManager configurations, does not break anything that isn't generic linux such as NixOS.
 * [ ] Make a script for one time setup
 * [ ] Setup dev shells and use nix develop --commmand for tasks and ci for locked versions of the tools
 * [ ] Setup dev shell templates for python, cpp, c, shell, nix, and other dev environments
-* [ ] Merge i3 scripts into this repo
+* [x] Merge i3 scripts into this repo
 * [ ] Consider using std
 * [ ] Setup a ci/cd pipeline
-  * [ ] Setup weekly auto updates
+  * [x] Setup weekly auto updates
 * [ ] Figure out why i3 status bar has sigmas instead of my pretty format on WKS62
 * [ ] Consolidate the apparmour chatgpt section of the readme
 * [ ] Switch to flake parts

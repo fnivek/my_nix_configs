@@ -10,12 +10,6 @@
         nixpkgs.follows = "nixpkgs";
       };
     };
-    i3_scripts = {
-      url = "github:fnivek/i3_scripts";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-      };
-    };
     nix-colors = {
       url = "github:misterio77/nix-colors";
     };
@@ -35,7 +29,6 @@
       nixpkgs,
       nixpkgs-unstable,
       home-manager,
-      i3_scripts,
       nix-colors,
       pam-shim,
       ...
@@ -115,13 +108,48 @@
             isNixOs = false;
           };
         };
+
+      # Kevin's base dev environment and its smoke test, for one system.
+      kevDev =
+        shellSystem:
+        import ./src/devshells/kev-dev {
+          pkgs = import nixpkgs-unstable { system = shellSystem; };
+          pkgs-stable = import nixpkgs { system = shellSystem; };
+        };
+
+      vm = import ./src/vm { pkgs = pkgs-unstable; };
     in
     {
-      packages.${system} = localPackages;
-      devShells.${system}.gh-todoist-sync = import ./src/pkgs/gh-todoist-sync/shell.nix {
-        pkgs = pkgs-unstable;
-        inherit (localPackages) gh-todoist-sync;
-      };
+      packages.${system} =
+        localPackages
+        // import ./src/pkgs/i3-scripts { inherit pkgs; }
+        // {
+          # Run the assistant in a VM: `nix run github:fnivek/my_nix_configs#start-vm`.
+          inherit (vm)
+            start-vm
+            stop-vm
+            assistant-vm
+            vm-ssh
+            reset-vm
+            ;
+        };
+
+      # Kevin's base dev environment, e.g. `use flake github:fnivek/my_nix_configs#kev-dev`.
+      devShells =
+        nixpkgs.lib.recursiveUpdate
+          (nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (shellSystem: {
+            kev-dev = (kevDev shellSystem).shell;
+          }))
+          {
+            ${system} = {
+              vm = vm.shell;
+              gh-todoist-sync = import ./src/pkgs/gh-todoist-sync/shell.nix {
+                pkgs = pkgs-unstable;
+                inherit (localPackages) gh-todoist-sync;
+              };
+            };
+          };
+
       nixosConfigurations = builtins.listToAttrs (
         builtins.map mkHost [
           "hagrid"
@@ -138,5 +166,14 @@
           username = "kdfrench";
         };
       };
+
+      # `nix flake check` builds every package and dev shell the flake exposes, instead of only evaluating them.
+      checks.${system} =
+        (inputs.self.packages.${system} or { })
+        // (inputs.self.devShells.${system} or { })
+        // import ./src/pkgs/i3-scripts/tests.nix { inherit pkgs; }
+        // {
+          kev-dev-tools = (kevDev system).check;
+        };
     };
 }
