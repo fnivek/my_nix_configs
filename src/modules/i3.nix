@@ -90,17 +90,17 @@ let
   base = "#1e1e2e";
   mantle = "#181825";
   crust = "#11111b";
-  # Scripts
+  # Scripts, built by this flake for the platform this config targets.
   # TODO(Kevin): Is this really the best way to get this?
-  workspace_script = inputs.self.packages.x86_64-linux.i3-scripts.out + "/bin/workspace";
-  focus_next = inputs.self.packages.x86_64-linux.i3-scripts.out + "/bin/focus_next";
-  focus_last = inputs.self.packages.x86_64-linux.i3-scripts.out + "/bin/focus_last";
-  focus_window = inputs.self.packages.x86_64-linux.i3-scripts.out + "/bin/focus_window";
+  scripts = inputs.self.packages.${pkgs.stdenv.hostPlatform.system};
+  workspace_script = scripts.i3-scripts.out + "/bin/workspace";
+  focus_next = scripts.i3-scripts.out + "/bin/focus_next";
+  focus_last = scripts.i3-scripts.out + "/bin/focus_last";
+  focus_window = scripts.i3-scripts.out + "/bin/focus_window";
   focus_history_server_launch =
-    inputs.self.packages.x86_64-linux.focus-history-server-launch.out
-    + "/bin/focus_history_server_launch";
-  toggle_touchpad = inputs.self.packages.x86_64-linux.toggle-touchpad.out + "/bin/toggle-touchpad";
-  display_script = inputs.self.packages.x86_64-linux.toggle-displays.out + "/bin/toggle-displays";
+    scripts.focus-history-server-launch.out + "/bin/focus_history_server_launch";
+  toggle_touchpad = scripts.toggle-touchpad.out + "/bin/toggle-touchpad";
+  display_script = scripts.toggle-displays.out + "/bin/toggle-displays";
   # Modes
   mode_scratchpad = "Tasks (-) term (Return) comms (c) music (m) teams (t) notes (n)";
   mode_system = "System (l) lock, (e) logout, (s) suspend, (h) hibernate, (r) reboot, (Shift+s) shutdown";

@@ -4,24 +4,33 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-kevdev-refresh — refresh the remote flake github:fnivek/my_nix_configs and reload direnv
+kevdev-refresh — rebuild this project's kev-dev shell from the flake its .envrc uses
 
 Usage:
-  kevdev-refresh            Refresh lock for github:fnivek/my_nix_configs, then run `direnv reload`.
+  kevdev-refresh            Rebuild the shell, e.g. after editing or switching branches in a local
+                            my_nix_configs checkout.
+  kevdev-refresh --github   First fetch the latest github:fnivek/my_nix_configs, for an .envrc that
+                            uses the GitHub flake.
   kevdev-refresh -h|--help  Show this help.
 
-What it runs:
-  nix flake metadata github:fnivek/my_nix_configs --refresh > /dev/null && direnv reload
+Why it is needed: nix-direnv watches only the flake's flake.nix and flake.lock, so after an edit
+under src/devshells/ or a branch switch the shell stays stale until a reload. `direnv reload`
+touches .envrc, which nix-direnv also watches, so the next load rebuilds the shell.
 
 Requirements:
-  - nix and direnv available on PATH (direnv is included in this dev shell).
+  - nix and direnv on PATH (direnv is included in this dev shell).
+  - Run it inside a project whose .envrc uses `use flake` (nix-direnv).
 EOF
 }
 
+github=0
 case "${1-}" in
   -h|--help)
     usage
     exit 0
+    ;;
+  --github)
+    github=1
     ;;
   "" )
     ;;
@@ -32,14 +41,15 @@ case "${1-}" in
     ;;
 esac
 
-if ! command -v nix > /dev/null 2>&1; then
-  echo "kevdev-refresh: 'nix' not found on PATH" >&2
-  exit 127
-fi
-if ! command -v direnv > /dev/null 2>&1; then
-  echo "kevdev-refresh: 'direnv' not found on PATH" >&2
-  exit 127
+for tool in nix direnv; do
+  if ! command -v "$tool" > /dev/null 2>&1; then
+    echo "kevdev-refresh: '$tool' not found on PATH" >&2
+    exit 127
+  fi
+done
+
+if [ "$github" -eq 1 ]; then
+  nix flake metadata github:fnivek/my_nix_configs --refresh > /dev/null
 fi
 
-nix flake metadata github:fnivek/my_nix_configs --refresh > /dev/null
 direnv reload
