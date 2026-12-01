@@ -1,4 +1,16 @@
 # Copyright 2026 Kevin French
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
 """Tests for the command line: the sync command and the interactive setup."""
 
 from __future__ import annotations
@@ -388,6 +400,46 @@ def test_sync_github_failure_exits_non_zero(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert 'HTTP 502' in result.output
+
+
+def _mass_close_fake() -> FakeTodoist:
+    """Return a Todoist fake with three managed tasks whose items GitHub no longer has."""
+    return FakeTodoist(
+        tasks=[
+            api_task(f't{n}', f'gh-todoist-sync: https://github.example.com/acme/robot/pull/{n}')
+            for n in range(3)
+        ],
+    )
+
+
+def test_sync_mass_close_exits_non_zero_and_sends_nothing(tmp_path: Path) -> None:
+    """The brake fails the run, so systemd marks it failed and the failure notice fires."""
+    save_config(Config(github_host=HOST, queries=(REVIEW,)), tmp_path / 'config.toml')
+    save_token(tmp_path, 'tok')
+    fake = _mass_close_fake()
+
+    result = _invoke(tmp_path, ['sync'], github=_github(search=[[]]), fake=fake)
+
+    assert result.exit_code == 1
+    assert '--allow-mass-close' in result.output
+    assert fake.sync_commands() == []
+
+
+def test_sync_allow_mass_close_applies_the_closes(tmp_path: Path) -> None:
+    """--allow-mass-close is passed through to the sync."""
+    save_config(Config(github_host=HOST, queries=(REVIEW,)), tmp_path / 'config.toml')
+    save_token(tmp_path, 'tok')
+    fake = _mass_close_fake()
+
+    result = _invoke(
+        tmp_path,
+        ['sync', '--allow-mass-close'],
+        github=_github(search=[[]]),
+        fake=fake,
+    )
+
+    assert result.exit_code == 0, result.output
+    assert [c['type'] for c in fake.sync_commands()] == ['item_close'] * 3
 
 
 def test_setup_asks_each_status_once_ignoring_case(tmp_path: Path) -> None:

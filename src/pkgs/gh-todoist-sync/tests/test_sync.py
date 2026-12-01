@@ -1,4 +1,16 @@
 # Copyright 2026 Kevin French
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
 """Tests for the planner: what GitHub owns, what the user owns, and multi-machine safety."""
 
 from __future__ import annotations
@@ -14,6 +26,7 @@ from gh_todoist_sync.sync import (
     build_plan,
     create_uuid,
     fetch_wanted,
+    MassCloseError,
     run_sync,
     target_project,
     task_key,
@@ -557,3 +570,91 @@ def test_build_plan_done_change_names_the_url(config: Config, workspace: Workspa
     plan = build_plan(config, workspace, {}, [task], [])
 
     assert plan.changes[0].startswith(f'DONE    {TITLE}\n        {ITEM_URL}\n')
+
+
+def _closing_todoist(workspace: Workspace, open_tasks: int) -> mock.Mock:
+    """Return a Todoist fake holding ``open_tasks`` tasks for items GitHub no longer has."""
+    todoist = mock.Mock()
+    todoist.workspace.return_value = workspace
+    todoist.active_tasks.return_value = [
+        make_task(f't{n}', url=f'https://github.example.com/acme/robot/pull/{100 + n}')
+        for n in range(open_tasks)
+    ]
+    todoist.completed_tasks.return_value = []
+    return todoist
+
+
+def _github_returning_nothing() -> mock.Mock:
+    """Return a GitHub fake whose searches succeed with no results."""
+    github = mock.Mock()
+    github.search.return_value = []
+    return github
+
+
+def test_run_sync_empty_search_refuses_to_close_every_task(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """A search that succeeds with nothing must not complete every managed task."""
+    todoist = _closing_todoist(workspace, 4)
+
+    with pytest.raises(MassCloseError, match='4 of 4'):
+        run_sync(config, _github_returning_nothing(), todoist, dry_run=False)
+
+    todoist.run_commands.assert_not_called()
+
+
+def test_run_sync_allow_mass_close_sends_the_closes(config: Config, workspace: Workspace) -> None:
+    """--allow-mass-close lets a real mass close through."""
+    todoist = _closing_todoist(workspace, 4)
+
+    plan = run_sync(
+        config,
+        _github_returning_nothing(),
+        todoist,
+        dry_run=False,
+        allow_mass_close=True,
+    )
+
+    assert [c.type for c in plan.commands] == ['item_close'] * 4
+    todoist.run_commands.assert_called_once_with(plan.commands)
+
+
+def test_run_sync_dry_run_mass_close_shows_plan_with_warning(
+    config: Config,
+    workspace: Workspace,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A dry run still shows the closes, and warns that a real run would refuse them."""
+    todoist = _closing_todoist(workspace, 4)
+
+    plan = run_sync(config, _github_returning_nothing(), todoist, dry_run=True)
+
+    assert len(plan.changes) == 4
+    assert '--allow-mass-close' in caplog.text
+    todoist.run_commands.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ('open_tasks', 'still_wanted'),
+    [
+        pytest.param(2, 0, id='two closes are below the minimum'),
+        pytest.param(6, 3, id='exactly half closes'),
+    ],
+)
+def test_run_sync_ordinary_closes_pass_the_brake(
+    config: Config,
+    workspace: Workspace,
+    open_tasks: int,
+    still_wanted: int,
+) -> None:
+    """Closing a few tasks, or up to half of them, is a normal run."""
+    todoist = _closing_todoist(workspace, open_tasks)
+    github = mock.Mock()
+    github.search.return_value = [make_item(number=100 + n) for n in range(still_wanted)]
+
+    plan = run_sync(config, github, todoist, dry_run=False)
+
+    closes = [c for c in plan.commands if c.type == 'item_close']
+    assert len(closes) == open_tasks - still_wanted
+    todoist.run_commands.assert_called_once()

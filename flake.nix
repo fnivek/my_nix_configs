@@ -190,6 +190,19 @@
         (inputs.self.packages.${system} or { })
         // (inputs.self.devShells.${system} or { })
         // import ./src/pkgs/i3-scripts/tests.nix { inherit pkgs; }
-        // (devshells system).checks;
+        // (devshells system).checks
+        // {
+          # A failed gh-todoist-sync run must start the desktop notification unit.
+          gh-todoist-sync-units =
+            let
+              units = inputs.self.homeConfigurations."kevinfrench@MSS01-T4".config.xdg.configFile;
+              unit = name: units."systemd/user/${name}.service".source;
+            in
+            pkgs.runCommand "gh-todoist-sync-units" { } ''
+              grep -qx 'OnFailure=gh-todoist-sync-failed.service' ${unit "gh-todoist-sync"}
+              grep -q 'notify-send.*gh-todoist-sync failed' ${unit "gh-todoist-sync-failed"}
+              touch $out
+            '';
+        };
     };
 }
