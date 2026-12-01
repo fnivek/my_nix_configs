@@ -71,6 +71,28 @@ in
     assert !result.success;
     pkgs.runCommand "devshell-rejects-unknown-language" { } "touch $out";
 
+  # The cpp module formats to ROS 2 style: open braces on functions, cuddled on if, `char * c`,
+  # 2-space indent, braces added to a bare if.
+  cpp-formats-ros-style =
+    pkgs.runCommand "cpp-formats-ros-style" { inherit (kev-dev) nativeBuildInputs buildInputs; }
+      ''
+        printf '%s\n' \
+          'int main(int argc, char* argv[]) {' \
+          '    if (argc > 1) return 1;' \
+          '    return 0;' \
+          '}' | ros-format-cpp > formatted.cpp
+        printf '%s\n' \
+          'int main(int argc, char * argv[])' \
+          '{' \
+          '  if (argc > 1) {return 1;}' \
+          '  return 0;' \
+          '}' > expected.cpp
+        diff -u expected.cpp formatted.cpp
+        cpplint --version >/dev/null
+        cppcheck --version >/dev/null
+        touch $out
+      '';
+
   # The base shell's main tools start. A build alone would not catch a broken wrapper.
   kev-dev-tools =
     pkgs.runCommand "kev-dev-tools" { inherit (kev-dev) nativeBuildInputs buildInputs; }

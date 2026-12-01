@@ -40,7 +40,9 @@ Do not edit generated files: they are rewritten on the next entry. Change the Ni
 
 Shells generate only personal files: the Helix config and a devcontainer's `devcontainer.json`.
 A project's standards, such as `pyproject.toml` (ruff, mypy, pytest), `.clang-format`,
-`.clang-tidy`, `.clangd`, live in the project's repo and are versioned with it. The tools a shell
+`.clang-tidy`, `.clangd`, live in the project's repo and are versioned with it. The one exception
+is ROS 2's own style, which ROS packages take from ament_lint rather than their repo: the `cpp`
+language pins ament's configuration for that reason. The tools a shell
 provides read them there: ruff's server reads the nearest `pyproject.toml`, clangd reads
 `.clang-format` and `.clang-tidy`. So the editor, the command line and CI apply the same rules.
 
@@ -80,7 +82,10 @@ Add `languages/<name>.nix`. It is found on its own, with no other file to edit:
 ```
 
 Languages today: bash, cpp, docker, json, markdown, nix, python, toml, xml (with URDF and xacro),
-yaml. Not yet: rust, tcl, SystemRDL, ROS 2 tooling on the host. Each is one file when needed (the
+yaml. They follow ROS 2's standards (CONTRIBUTING.md). `cpp` formats with uncrustify and ament's
+`ament_code_style.cfg` (pinned from ament_lint, as `ament_uncrustify` does, also as
+`ros-format-cpp`), and provides cpplint, cppcheck and clangd. A project with its own style, such
+as a `.clang-format`, sets its formatter in its shell's `helix` argument. Not yet: rust, tcl, SystemRDL, ROS 2 tooling on the host. Each is one file when needed (the
 work repo has the SystemRDL language server and grammar).
 
 ## Dev containers
