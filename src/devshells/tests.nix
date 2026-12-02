@@ -106,4 +106,33 @@ in
         command -v kevdev-refresh
         touch $out
       '';
+
+  # The work languages' tools start, and kev-dev's hx carries the SystemRDL grammar Helix lacks: in
+  # its runtime, at tree-sitter ABI 14 (Helix 25.07 silently skips ABI 15), with highlights.
+  work-languages =
+    pkgs.runCommand "work-languages"
+      {
+        inherit (kev-dev) nativeBuildInputs buildInputs;
+        inherit (kev-dev.helixPackage) runtime;
+      }
+      ''
+        fail() { echo "FAIL: $1"; exit 1; }
+        command -v systemrdl-lsp >/dev/null || fail "systemrdl-lsp missing"
+        command -v tclsp >/dev/null || fail "tclsp missing"
+        tclint --version >/dev/null
+        rust-analyzer --version
+        cargo --version
+        grep -q "$runtime" "$(command -v hx)" || fail "hx does not use the extended runtime"
+        [ -e "$runtime/grammars/systemrdl.so" ] || fail "no systemrdl grammar"
+        [ -e "$runtime/grammars/rust.so" ] || fail "Helix's own grammars missing"
+        [ -s "$runtime/queries/systemrdl/highlights.scm" ] || fail "no systemrdl highlights"
+        abi=$(python3 -c '
+        import ctypes, sys
+        lib = ctypes.CDLL(sys.argv[1])
+        lib.tree_sitter_systemrdl.restype = ctypes.c_void_p
+        print(ctypes.c_uint32.from_address(lib.tree_sitter_systemrdl()).value)
+        ' "$runtime/grammars/systemrdl.so")
+        [ "$abi" = 14 ] || fail "systemrdl grammar is ABI $abi, Helix 25.07 loads up to 14"
+        touch $out
+      '';
 }

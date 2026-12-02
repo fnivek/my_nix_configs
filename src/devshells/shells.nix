@@ -20,7 +20,14 @@ in
   kev-dev = mkKevShell {
     name = "kev-dev";
     languages = everyLanguage;
-    packages = [ python ];
+    packages = [
+      python
+      # A Rust toolchain for work outside a project (a project brings its own).
+      pkgs.cargo
+      pkgs.rustc
+    ];
+    # rust-analyzer finds the standard library's source here.
+    RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
   };
 
   # This repo's own environment (`nix develop` at the root): kev-dev plus what the repo's tasks use.

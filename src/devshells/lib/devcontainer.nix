@@ -12,6 +12,7 @@
   merge,
   mkKevShell,
   vscodeExtensionsFor,
+  helixFor,
 }:
 {
   name, # devcontainer and shell name
@@ -33,6 +34,8 @@
 }:
 let
   home = "/home/${remoteUser}";
+  # The same Helix as the host shell, with the languages' extra grammars.
+  helixPackage = helixFor languages;
 
   devcontainerJson = lib.recursiveUpdate {
     inherit
@@ -70,7 +73,7 @@ let
   execPath = "${
     lib.makeBinPath (
       [
-        pkgs.helix
+        helixPackage
         pkgs.xclip
       ]
       ++ nixTools
@@ -127,7 +130,7 @@ let
     ${findWs}
     ${up}/bin/${prefix}-up || exit 1
     ${xhostAllow}
-    ${dockerExec ''${pkgs.helix}/bin/hx "$@"''}
+    ${dockerExec ''${helixPackage}/bin/hx "$@"''}
   '';
 
   shell = pkgs.writeShellScriptBin "${prefix}-shell" ''
