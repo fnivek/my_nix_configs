@@ -206,6 +206,26 @@
         // import ./src/pkgs/i3-scripts/tests.nix { inherit pkgs; }
         // (devshells system).checks
         // {
+          # Other repos build their shells through lib.devshells (src/devshells/README.md), so a
+          # dropped or renamed export breaks them: every export must exist, and mkKevShell must
+          # build a shell through it.
+          lib-devshells =
+            let
+              exported = inputs.self.lib.devshells.${system};
+              missing = builtins.filter (name: !(exported ? ${name})) [
+                "pkgs"
+                "mkKevShell"
+                "mkDevcontainerShell"
+                "mkRos2Shell"
+                "mkMoveItProShell"
+                "languageModules"
+              ];
+            in
+            assert missing == [ ] || throw "lib.devshells is missing: ${toString missing}";
+            exported.mkKevShell {
+              name = "lib-devshells";
+              languages = [ "nix" ];
+            };
           # A failed gh-todoist-sync run must start the desktop notification unit.
           gh-todoist-sync-units =
             let

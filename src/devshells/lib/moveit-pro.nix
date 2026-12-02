@@ -53,12 +53,13 @@ let
     fi
   '';
 
-  # colcon build with the compile database clangd needs. The image's ~/.colcon/defaults.yaml still
-  # applies. Calls mpdock by name: only ever run from inside the dev shell.
+  # colcon build with the compile database clangd needs, and --symlink-install passed explicitly
+  # rather than left to the image's ~/.colcon/defaults.yaml, so the paths always match `moveit_pro
+  # build`. Calls mpdock by name: only ever run from inside the dev shell.
   mp-build = pkgs.writeShellScriptBin "mp-build" ''
     exec mpdock bash -c '
       . /opt/overlay_ws/install/setup.bash
-      exec colcon build --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "$@"
+      exec colcon build --symlink-install --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "$@"
     ' -- "$@"
   '';
 

@@ -66,7 +66,8 @@ in
 
   # A MoveIt Pro shell mounts the workspace where moveit_pro does, formats C++ through clangd (the
   # workspace's .clang-format) rather than ament's uncrustify, and keeps both the clangd extension
-  # and its languages' extensions in a store-path-free json.
+  # and its languages' extensions in a store-path-free json. mp-build passes --symlink-install
+  # itself.
   moveit-pro-shell =
     let
       json = moveItProShell.devcontainerJson;
@@ -80,10 +81,18 @@ in
     assert builtins.elem "llvm-vs-code-extensions.vscode-clangd" extensions;
     assert builtins.elem "ms-python.python" extensions;
     assert cpp.auto-format && !(cpp ? formatter);
-    pkgs.runCommand "moveit-pro-shell" { json = builtins.toJSON json; } ''
-      ! grep -q /nix/store <<< "$json" || { echo "FAIL: json has store paths"; exit 1; }
-      touch $out
-    '';
+    pkgs.runCommand "moveit-pro-shell"
+      {
+        json = builtins.toJSON json;
+        inherit (moveItProShell) nativeBuildInputs;
+      }
+      ''
+        ! grep -q /nix/store <<< "$json" || { echo "FAIL: json has store paths"; exit 1; }
+        # Same paths as `moveit_pro build`, whatever the image's colcon defaults say.
+        grep -q -- '--symlink-install' "$(command -v mp-build)" \
+          || { echo "FAIL: mp-build does not pass --symlink-install"; exit 1; }
+        touch $out
+      '';
 
   # An unknown language is an evaluation error, not a shell without it.
   devshell-rejects-unknown-language =
