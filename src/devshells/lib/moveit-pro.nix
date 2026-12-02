@@ -1,13 +1,14 @@
 # mkMoveItProShell: the devcontainer shell for a MoveIt Pro workspace (repo root = colcon
 # workspace), from the work repo's shells. Uses the workspace's moveit_pro overlay-dev image and
-# MoveIt Pro's own layout: the repo mounts at /home/<username>/user_ws, the path moveit_pro's compose
-# uses. That match matters: colcon --symlink-install bakes absolute paths, so builds made here and by
-# `moveit_pro build` are interchangeable. The image already has the user (moveit_pro builds it with
-# the host username and uid), sudo and colcon defaults, so common-utils only adopts it.
+# MoveIt Pro's own layout: the repo mounts at /home/<username>/user_ws, the path moveit_pro's
+# compose uses. That match matters: colcon --symlink-install bakes absolute paths, so builds made
+# here and by `moveit_pro build` are interchangeable. The image already has the user (moveit_pro
+# builds it with the host username and uid), sudo and colcon defaults, so common-utils only adopts
+# it.
 #
-# MoveIt's C++ style is its .clang-format, not ament's: Helix formats C++ through clangd, which reads
-# the workspace's .clang-format. So the `cpp` language module, which pins ament's uncrustify, is not
-# in the default languages, and the clangd VS Code extension is added here instead.
+# MoveIt's C++ style is its .clang-format, not ament's: Helix formats C++ through clangd, which
+# reads the workspace's .clang-format. So the `cpp` language module, which pins ament's uncrustify,
+# is not in the default languages, and the clangd VS Code extension is added here instead.
 {
   pkgs,
   lib,
@@ -36,7 +37,8 @@ let
   userWs = "/home/${username}/user_ws";
 
   # The moveit_pro CLI (.deb) must run on the system python: the dev shell shadows python3 on PATH
-  # and exports PYTHONPATH, which /usr/bin/python3 honors. So pin the interpreter and drop the leaks.
+  # and exports PYTHONPATH, which /usr/bin/python3 honors. So pin the interpreter and drop the
+  # leaks.
   moveit-pro-cli = pkgs.writeShellScriptBin "moveit_pro" ''
     exec env -u PYTHONPATH -u PYTHONHOME -u PYTHONSTARTUP \
       /usr/bin/python3 /usr/bin/moveit_pro "$@"

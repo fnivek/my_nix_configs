@@ -70,14 +70,15 @@ in
   moveit-pro-shell =
     let
       json = moveItProShell.devcontainerJson;
+      inherit (json.customizations.vscode) extensions;
       cpp = pkgs.lib.findFirst (
         language: language.name == "cpp"
       ) { } moveItProShell.helixConfig.languages.language;
     in
     assert json.workspaceFolder == "/home/tester/user_ws";
     assert json.remoteUser == "tester";
-    assert builtins.elem "llvm-vs-code-extensions.vscode-clangd" json.customizations.vscode.extensions;
-    assert builtins.elem "ms-python.python" json.customizations.vscode.extensions;
+    assert builtins.elem "llvm-vs-code-extensions.vscode-clangd" extensions;
+    assert builtins.elem "ms-python.python" extensions;
     assert cpp.auto-format && !(cpp ? formatter);
     pkgs.runCommand "moveit-pro-shell" { json = builtins.toJSON json; } ''
       ! grep -q /nix/store <<< "$json" || { echo "FAIL: json has store paths"; exit 1; }
