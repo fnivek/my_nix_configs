@@ -32,6 +32,16 @@ let
       lib.concatMap (language: languageModules.${language}.vscodeExtensions or [ ]) languages
     );
 
+  # The Helix for a list of languages: nixpkgs' Helix plus the modules' extra grammars (lib/helix.nix).
+  helixFor =
+    languages:
+    import ./lib/helix.nix { inherit pkgs; } (
+      lib.concatMap (
+        language:
+        lib.optional (languageModules.${language} ? helixRuntime) languageModules.${language}.helixRuntime
+      ) languages
+    );
+
   merge = import ./lib/merge.nix { inherit lib; };
   kevdev-refresh = pkgs.callPackage ./pkgs/kevdev-refresh { };
 
@@ -42,6 +52,7 @@ let
       languageModules
       merge
       vscodeExtensionsFor
+      helixFor
       ;
     base = import ./base.nix { inherit pkgs kevdev-refresh; };
     helixDefaults = import ./helix.nix;
@@ -54,6 +65,7 @@ let
       merge
       mkKevShell
       vscodeExtensionsFor
+      helixFor
       ;
   };
   mkRos2Shell = import ./lib/ros2.nix {

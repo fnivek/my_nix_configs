@@ -5,7 +5,7 @@ way. Adapted from the work repo's project-specific shells.
 
 | Shell | For |
 |---|---|
-| `kev-dev` | Any project: every language below, plus Python's standard toolset |
+| `kev-dev` | Any project: every language below, plus Python's standard toolset and a Rust toolchain |
 | `default` | This repo (`nix develop` at the root): every language and the repo's tools |
 | `<python package>` | One Python package (`i3-scripts`, `gh-todoist-sync`): its pinned Python with the package installed editable, plus the editor layer |
 | `vm` | The assistant VM commands (see `src/vm/README.md`) |
@@ -27,8 +27,9 @@ enter a shell once with `nix develop ~/src/my_nix_configs#<shell>`.
 
 ## What entering a shell does
 
-- Puts the base tools (`base.nix`: Helix, git, task, direnv, ...) and the tools of the shell's
-  languages on PATH, with the project's own environment when the shell has one (`inputsFrom`).
+- Puts Helix (with the languages' extra grammars, see below), the base tools (`base.nix`: git,
+  task, direnv, ...) and the tools of the shell's languages on PATH, with the project's own
+  environment when the shell has one (`inputsFrom`).
 - Writes `.helix/config.toml` and `.helix/languages.toml` in the directory you entered from:
   `helix.nix` defaults, then each language's settings, then the shell's own overrides.
 - Adds those files, `.envrc` and `.direnv` to `.git/info/exclude`, anchored at that directory.
@@ -78,15 +79,36 @@ Add `languages/<name>.nix`. It is found on its own, with no other file to edit:
   helix.languages.language = [ { name = "..."; auto-format = true; } ];   # optional
   helix.languages.language-server = { };          # optional
   vscodeExtensions = [ "publisher.extension" ];   # for devcontainer.json, optional
+  helixRuntime = drv;   # a grammar and queries Helix lacks, optional (below)
 }
 ```
 
-Languages today: bash, cpp, docker, json, markdown, nix, python, toml, xml (with URDF and xacro),
-yaml. They follow ROS 2's standards (CONTRIBUTING.md). `cpp` formats with uncrustify and ament's
+**A language Helix has no grammar for** (SystemRDL) also sets `helixRuntime`: a derivation holding
+`grammars/<name>.so` and `queries/<name>/highlights.scm`. `lib/helix.nix` builds the shell's `hx`
+from nixpkgs' Helix with that runtime linked in beside Helix's own, so the grammar and its
+highlighting work in every shell that picks the language, the dev container's `hx` included.
+It is a wrapper because nixpkgs' `hx` sets `HELIX_RUNTIME` itself, so a shell's `HELIX_RUNTIME`
+is ignored, and writing into `~/.config/helix/runtime` would change Helix outside the shell. Two
+traps, both handled in `languages/systemrdl.nix`:
+
+- Build the grammar at tree-sitter ABI 14 (`tree-sitter generate --abi 14`). Helix 25.07 skips an
+  ABI 15 grammar, and `hx --health` still reports its parser as found.
+- A language Helix already has a grammar for (tcl, rust) needs no runtime. Linking a second copy
+  fails the build.
+
+Languages today: bash, cpp, docker, json, markdown, nix, python, rust, systemrdl, tcl, toml, xml
+(with URDF and xacro), yaml. They follow ROS 2's standards (CONTRIBUTING.md). `cpp` formats with uncrustify and ament's
 `ament_code_style.cfg` (pinned from ament_lint, as `ament_uncrustify` does, also as
 `ros-format-cpp`), and provides cpplint, cppcheck and clangd. A project with its own style, such
-as a `.clang-format`, sets its formatter in its shell's `helix` argument. Not yet: rust, tcl, SystemRDL, ROS 2 tooling on the host. Each is one file when needed (the
-work repo has the SystemRDL language server and grammar).
+as a `.clang-format`, sets its formatter in its shell's `helix` argument.
+
+| Language | Language server | Also |
+|---|---|---|
+| `rust` | rust-analyzer | rustfmt, clippy. cargo and rustc come from the project, or kev-dev's |
+| `systemrdl` | systemrdl-lsp (from PyPI, built here) | Tree-sitter grammar and highlights, built here (`helixRuntime`) |
+| `tcl` | tclsp, from tclint (diagnostics, formatting) | tclint, tclfmt. They read the project's `tclint.toml` |
+
+Not yet: ROS 2 tooling on the host.
 
 ## Dev containers
 
@@ -144,4 +166,5 @@ then the image, no exceptions).
 
 `nix flake check` runs `tests.nix`: entering a shell in a repo subfolder writes the merged files
 and excludes exactly those paths once, a devcontainer json carries the image and the languages'
-extensions and no store paths, an unknown language is an error, and kev-dev's main tools start.
+extensions and no store paths, an unknown language is an error, kev-dev's main tools start, and
+kev-dev's `hx` loads the SystemRDL grammar and highlights.

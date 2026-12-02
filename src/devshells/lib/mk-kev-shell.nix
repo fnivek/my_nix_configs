@@ -13,6 +13,7 @@
   merge,
   generatedFiles,
   vscodeExtensionsFor,
+  helixFor,
 }:
 args@{
   name,
@@ -35,6 +36,8 @@ let
     languageModules.${language}
       or (throw "mkKevShell ${name}: no language module ${language}. Known: ${lib.concatStringsSep ", " (builtins.attrNames languageModules)}")
   ) languages;
+  # Helix with the languages' extra grammars, if any (helix.nix).
+  helixPackage = helixFor languages;
   helixConfig = merge.mergeAllHelix (
     [ helixDefaults ] ++ map (module: module.helix or { }) modules ++ [ helix ]
   );
@@ -69,10 +72,15 @@ pkgs.mkShell (
   ]
   // {
     inherit name inputsFrom;
-    packages = base.packages ++ lib.concatMap (module: module.packages or [ ]) modules ++ packages;
+    packages = [
+      helixPackage
+    ]
+    ++ base.packages
+    ++ lib.concatMap (module: module.packages or [ ]) modules
+    ++ packages;
     shellHook = base.shellHook + hook + shellHook;
     passthru = {
-      inherit helixConfig;
+      inherit helixConfig helixPackage;
       # For devcontainer.json: the VS Code extensions of the chosen languages.
       vscodeExtensions = vscodeExtensionsFor languages;
     }
