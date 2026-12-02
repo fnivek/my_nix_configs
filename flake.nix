@@ -131,6 +131,22 @@
           ;
       };
 
+      # The dev shell builders, for flakes kept in other repos that build their own shells on this
+      # mechanism: `inputs.my-nix-configs.lib.devshells.<system>.mkKevShell { ... }`. pkgs is the
+      # nixpkgs the builders use, so those shells' tools match this repo's.
+      lib.devshells = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
+        shellSystem: {
+          inherit (devshells shellSystem)
+            pkgs
+            mkKevShell
+            mkDevcontainerShell
+            mkRos2Shell
+            mkMoveItProShell
+            languageModules
+            ;
+        }
+      );
+
       # Every dev shell is a mkKevShell (src/devshells/README.md), e.g.
       # `use flake "$HOME/src/my_nix_configs#kev-dev"` in a project's .envrc.
       devShells =

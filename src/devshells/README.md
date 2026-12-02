@@ -146,6 +146,17 @@ A new kind (a shell around a Makefile project, ...) is a new file in
 `lib/` built on `mkKevShell` or `mkDevcontainerShell`, exported from `default.nix`. The existing
 kinds do not change. `lib/ros2.nix` is the example.
 
+## Shells kept in another repo
+
+A repo of shells that do not belong here (work projects) builds them on this mechanism through
+the flake's `lib.devshells.<system>`: `pkgs`, `mkKevShell`, `mkDevcontainerShell`, `mkRos2Shell`,
+`mkMoveItProShell` and `languageModules`. Its `.envrc` points the input at the local checkout, so
+its shells match the system you switched to:
+
+```bash
+use flake /path/to/other-repo#<shell> --override-input my-nix-configs "path:$HOME/src/my_nix_configs"
+```
+
 ## Where tools go
 
 From the work repo. Three questions decide it: who needs it (the team: the project's repo or
