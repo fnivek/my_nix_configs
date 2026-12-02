@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "One-way sync of GitHub Enterprise issues and pull requests into Todoist."
 readme = "README.md"
 requires-python = ">=3.12"
+license = "Apache-2.0"
 authors = [{ name = "Kevin French" }]
 dependencies = [
   "click>=8.1",
@@ -22,22 +23,36 @@ gh-todoist-sync = "gh_todoist_sync.cli:main"
 # Nix pins the exact versions through flake.lock. These groups are for work outside Nix.
 [dependency-groups]
 test = ["pytest>=8", "pytest-cov>=6"]
-lint = ["ruff>=0.14"]
+lint = ["ruff>=0.14", "mypy>=1.15"]
 dev = [{ include-group = "test" }, { include-group = "lint" }]
 
+# ROS 2 Python style (ament_flake8, ament_pep257), made stricter by ruff ALL and mypy strict.
 [tool.ruff]
-line-length = 100
+line-length = 99
 target-version = "py312"
-src = ["src", "tests"]
+# ROS import order counts the package itself as third party, so nothing is first party.
+src = []
 
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
   "COM812", # Conflicts with the formatter.
+  "D203",   # ROS (ament_pep257): no blank line before a class docstring (D211).
+  "D212",   # ROS (ament_pep257): a multi-line summary starts on the second line (D213).
 ]
 
-[tool.ruff.lint.pydocstyle]
-convention = "google"
+[tool.ruff.format]
+quote-style = "single" # ROS: single quotes unless escaping is needed.
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = "single"
+
+# ROS (flake8-import-order, google style): `import x` and `from x import y` sorted together by
+# module, names sorted case-insensitively.
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+order-by-type = false
+detect-same-package = false
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = [
@@ -55,12 +70,19 @@ addopts = [
   "--strict-config",
   "--import-mode=importlib",
   "--cov=gh_todoist_sync",
-  "--cov-branch",
   "--cov-report=term-missing",
   "--cov-report=html:tests/coverage/html",
   "--cov-report=xml:tests/coverage/coverage.xml",
-  "--cov-fail-under=90",
 ]
 
 [tool.coverage.run]
+branch = true
 data_file = "tests/coverage/.coverage"
+
+[tool.coverage.report]
+fail_under = 90
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"

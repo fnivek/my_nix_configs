@@ -8,9 +8,13 @@ This repo contains all of my configurations for all of the things I do.
 | `src/hosts/<host>/` | One machine. NixOS hosts have `default.nix`, every host has `settings.nix` |
 | `src/hosts/host-settings.nix` | The per-host switches that `settings.nix` sets |
 | `src/modules/` | Home-manager modules shared by every host |
+| `src/pkgs/` | Packages built from this repo, one folder each. `python-package.nix` is the Python standard |
 | `src/pkgs/i3-scripts/` | i3 helper scripts (workspace sets, focus history), see its README |
 | `src/devshells/kev-dev/` | Base dev shell for every machine, e.g. `nix develop github:fnivek/my_nix_configs#kev-dev`, see its README |
 | `src/vm/` | Commands to run the assistant in a VM, e.g. `nix run github:fnivek/my_nix_configs#start-vm`, see its README |
+
+Adding work: follow [CONTRIBUTING.md](CONTRIBUTING.md) (package layout, the Python standard, tests,
+tasks, branches and PRs).
 
 ## Common tasks
 `task` or `task --list` shows every task, and `task --summary <task>` its details and usage.
@@ -24,6 +28,7 @@ The everyday ones:
 | `task test-i3` | Run the i3 scripts' regression tests in a virtual display, as CI does |
 | `task lint` | Check formatting and static analysis of Nix, Python, shell scripts and workflows, as CI does |
 | `task format` | Fix formatting |
+| `task <package>:check` | Lint, types and tests of one Python package, e.g. `task i3-scripts:check` |
 
 Every three days CI updates flake.lock, runs every check on it, and merges it into main when all
 pass (`.github/workflows/update.yml`). A run that fails leaves main as it was.
@@ -41,6 +46,11 @@ pass (`.github/workflows/update.yml`). A run that fails leaves main as it was.
 * [ ] Consolidate the apparmour chatgpt section of the readme
 * [ ] Switch to flake parts
 * [ ] Allow systems to use custom home.nix files
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE). Source files carry the header, and the build checks it
+([CONTRIBUTING.md](CONTRIBUTING.md#ros-2-style)).
 
 ## Packages
 Tools built from this repo live in `src/pkgs/`, each with its own README.

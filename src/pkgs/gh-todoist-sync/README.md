@@ -199,17 +199,17 @@ From the repository root:
 |---|---|
 | `task gh-todoist-sync:test` | Unit tests. Arguments after `--` go to pytest |
 | `task gh-todoist-sync:coverage` | Tests with branch coverage. HTML report in `tests/coverage/html/` |
-| `task gh-todoist-sync:lint` | ruff check and format check |
+| `task gh-todoist-sync:lint` | ruff check, format check and mypy |
 | `task gh-todoist-sync:format` | ruff format and safe fixes |
-| `task gh-todoist-sync:check` | lint plus coverage, as the Nix build runs them |
-| `task gh-todoist-sync:build` | `nix build` of the package. The build runs lint and tests too |
+| `task gh-todoist-sync:check` | lint, types and coverage, as the Nix build runs them |
+| `task gh-todoist-sync:build` | `nix build` of the package. The build runs lint, types and tests too |
 | `task gh-todoist-sync:run -- sync --dry-run` | Run the Nix-built CLI with arguments |
 | `task gh-todoist-sync:shell` | The dev shell itself |
 | `task gh-todoist-sync:clean` | Remove the venv, caches and coverage report |
 
-Standards: ruff with every rule enabled and a line length of 100 (`pyproject.toml`), Google style
-docstrings, tests in Arrange-Act-Assert form that fake only `gh` and Todoist's HTTP API, and a
-coverage floor of 90%.
+Standards: the repo's Python standard (root CONTRIBUTING.md): ruff with every rule enabled, mypy
+strict, a branch coverage floor of 90%. Here also: tests in Arrange-Act-Assert form that fake only
+`gh` and Todoist's HTTP API.
 
 ### Layout
 

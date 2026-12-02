@@ -1,5 +1,18 @@
 # Copyright 2026 Kevin French
-"""Decide which Todoist commands bring the tasks in line with GitHub.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""
+Decide which Todoist commands bring the tasks in line with GitHub.
 
 The plan is a pure function of GitHub's items and Todoist's tasks, so any machine running it at
 any time computes the same commands. Field ownership:
@@ -15,11 +28,11 @@ is reopened. ``completed_lookback_days`` makes Todoist completion a dismissal fo
 
 from __future__ import annotations
 
-import logging
-import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, UTC
+import logging
 from typing import TYPE_CHECKING
+import uuid
 
 from gh_todoist_sync import report
 from gh_todoist_sync.todoist import Command, TaskInfo, Workspace
@@ -33,25 +46,29 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-KEY_PREFIX = "gh-todoist-sync: "
+KEY_PREFIX = 'gh-todoist-sync: '
 # Fixed namespace so every machine derives the same uuid for the same GitHub item.
-UUID_NAMESPACE = uuid.UUID("5d0f3c8e-3a57-4c39-9a51-1f8b2b0f6c11")
+UUID_NAMESPACE = uuid.UUID('5d0f3c8e-3a57-4c39-9a51-1f8b2b0f6c11')
 # The mass-close brake: a run may always close this many tasks. Beyond it, closing more than
 # half of the managed tasks at once needs --allow-mass-close.
 MASS_CLOSE_MIN = 3
 
 
 class MassCloseError(Exception):
-    """A run would close most of the managed tasks at once, which usually means a bad search."""
+    """
+    A run would close most of the managed tasks at once.
+
+    That usually means a search that matched nothing.
+    """
 
 
 @dataclass(frozen=True)
 class Wanted:
-    """A GitHub item that should have an open Todoist task.
+    """
+    A GitHub item that should have an open Todoist task.
 
-    Attributes:
-        item: The GitHub item.
-        query: The first configured query that matched it.
+    :ivar item: The GitHub item.
+    :ivar query: The first configured query that matched it.
     """
 
     item: GitHubItem
@@ -60,14 +77,14 @@ class Wanted:
 
 @dataclass
 class Plan:
-    """Commands to send plus a description of each changed task.
+    """
+    Commands to send plus a description of each changed task.
 
-    Attributes:
-        commands: Sync API commands in order.
-        changes: One text block per changed task, see :mod:`gh_todoist_sync.report`.
-        warnings: Problems that did not stop the plan.
-        managed: Active tasks the sync manages.
-        closes: How many of them the plan completes.
+    :ivar commands: Sync API commands in order.
+    :ivar changes: One text block per changed task, see :mod:`gh_todoist_sync.report`.
+    :ivar warnings: Problems that did not stop the plan.
+    :ivar managed: Active tasks the sync manages.
+    :ivar closes: How many of them the plan completes.
     """
 
     commands: list[Command] = field(default_factory=list)
@@ -77,13 +94,17 @@ class Plan:
     closes: int = 0
 
     def mass_close(self) -> str | None:
-        """Describe the closes when they trip the mass-close brake, else ``None``."""
+        """
+        Describe the closes when they trip the mass-close brake.
+
+        :return: The message for the brake, or ``None`` when the closes are ordinary.
+        """
         if self.closes < MASS_CLOSE_MIN or self.closes * 2 <= self.managed:
             return None
         return (
-            f"This run would complete {self.closes} of {self.managed} managed tasks. A search "
-            "that matches nothing does this. Check the searches with `sync --dry-run`, then run "
-            "`sync --allow-mass-close` if the closes are right."
+            f'This run would complete {self.closes} of {self.managed} managed tasks. A search '
+            'that matches nothing does this. Check the searches with `sync --dry-run`, then run '
+            '`sync --allow-mass-close` if the closes are right.'
         )
 
     def add(self, commands: list[Command], change: str) -> None:
@@ -94,7 +115,7 @@ class Plan:
 
 def key_line(url: str) -> str:
     """Return the description line that ties a task to a GitHub item."""
-    return f"{KEY_PREFIX}{url}"
+    return f'{KEY_PREFIX}{url}'
 
 
 def task_key(description: str) -> str | None:
@@ -107,7 +128,7 @@ def task_key(description: str) -> str | None:
 
 def create_uuid(url: str) -> str:
     """Return the deterministic command uuid for creating the task of ``url``."""
-    return str(uuid.uuid5(UUID_NAMESPACE, f"item_add:{url}"))
+    return str(uuid.uuid5(UUID_NAMESPACE, f'item_add:{url}'))
 
 
 def render_title(query: QueryConfig, item: GitHubItem) -> str:
@@ -172,21 +193,21 @@ def _plan_create(config: Config, workspace: Workspace, wanted: Wanted, plan: Pla
     title = render_title(wanted.query, item)
     labels = _desired_labels(config, wanted, ())
     args: dict[str, object] = {
-        "content": title,
-        "description": key_line(item.url),
-        "labels": labels,
+        'content': title,
+        'description': key_line(item.url),
+        'labels': labels,
     }
     project_name = target_project(config, item)
     project_id = workspace.projects.get(project_name) if project_name else None
     if project_name and project_id is None:
         plan.warnings.append(f"Todoist project '{project_name}' not found, using the Inbox")
     if project_id:
-        args["project_id"] = project_id
+        args['project_id'] = project_id
     section_id = _section_id(config, workspace, project_id, wanted)
     if section_id:
-        args["section_id"] = section_id
+        args['section_id'] = section_id
     plan.add(
-        [Command("item_add", args, uuid=create_uuid(item.url), temp_id=str(uuid.uuid4()))],
+        [Command('item_add', args, uuid=create_uuid(item.url), temp_id=str(uuid.uuid4()))],
         report.describe_create(
             workspace,
             title=title,
@@ -216,19 +237,19 @@ def _plan_update(
 
     commands: list[Command] = []
     if reopen:
-        commands.append(Command("item_uncomplete", {"id": task.id}, uuid=str(uuid.uuid4())))
+        commands.append(Command('item_uncomplete', {'id': task.id}, uuid=str(uuid.uuid4())))
     changes: dict[str, object] = {}
     if title is not None:
-        changes["content"] = title
+        changes['content'] = title
     if labels is not None:
-        changes["labels"] = labels
+        changes['labels'] = labels
     if changes:
         commands.append(
-            Command("item_update", {"id": task.id, **changes}, uuid=str(uuid.uuid4())),
+            Command('item_update', {'id': task.id, **changes}, uuid=str(uuid.uuid4())),
         )
     if move_to is not None:
         commands.append(
-            Command("item_move", {"id": task.id, "section_id": move_to}, uuid=str(uuid.uuid4())),
+            Command('item_move', {'id': task.id, 'section_id': move_to}, uuid=str(uuid.uuid4())),
         )
     if not commands:
         return None
@@ -251,7 +272,7 @@ def _active_by_key(active: Iterable[TaskInfo], plan: Plan) -> dict[str, TaskInfo
         if key is None:
             continue
         if key in by_key:
-            plan.warnings.append(f"Two active tasks for {key}: {by_key[key].id} and {task.id}")
+            plan.warnings.append(f'Two active tasks for {key}: {by_key[key].id} and {task.id}')
             continue
         by_key[key] = task
     return by_key
@@ -287,19 +308,18 @@ def build_plan(  # noqa: PLR0913 - every input is a distinct piece of state
     *,
     now: datetime | None = None,
 ) -> Plan:
-    """Return the commands that make Todoist match GitHub.
+    """
+    Return the commands that make Todoist match GitHub.
 
-    Args:
-        config: Sync configuration.
-        workspace: Todoist projects and sections.
-        wanted: Open GitHub items by URL.
-        active: Active Todoist tasks carrying the sync label.
-        completed: Completed Todoist tasks carrying the sync label. One whose item is still
-            wanted is reopened, unless it was completed within ``completed_lookback_days``.
-        now: Current time, for the dismissal window. Defaults to the clock.
+    :param config: Sync configuration.
+    :param workspace: Todoist projects and sections.
+    :param wanted: Open GitHub items by URL.
+    :param active: Active Todoist tasks carrying the sync label.
+    :param completed: Completed Todoist tasks carrying the sync label. One whose item is still
+        wanted is reopened, unless it was completed within ``completed_lookback_days``.
+    :param now: Current time, for the dismissal window. Defaults to the clock.
 
-    Returns:
-        The plan. It is empty when Todoist already matches.
+    :return: The plan. It is empty when Todoist already matches.
     """
     now = now or datetime.now(tz=UTC)
     plan = Plan()
@@ -325,7 +345,7 @@ def build_plan(  # noqa: PLR0913 - every input is a distinct piece of state
         if url not in wanted:
             plan.closes += 1
             plan.add(
-                [Command("item_close", {"id": task.id}, uuid=str(uuid.uuid4()))],
+                [Command('item_close', {'id': task.id}, uuid=str(uuid.uuid4()))],
                 report.describe_done(workspace, task, url=url),
             )
     return plan
@@ -355,14 +375,14 @@ def run_sync(
     dry_run: bool,
     allow_mass_close: bool = False,
 ) -> Plan:
-    """Fetch both sides, plan, and apply the plan unless ``dry_run``.
+    """
+    Fetch both sides, plan, and apply the plan unless ``dry_run``.
 
     GitHub is read first and completely, so a GitHub outage never completes Todoist tasks.
     A plan that closes most managed tasks is refused unless ``allow_mass_close``, so a search
     that succeeds with no results never completes everything. A dry run shows it with a warning.
 
-    Raises:
-        MassCloseError: The plan trips the mass-close brake on a real run.
+    :raises MassCloseError: The plan trips the mass-close brake on a real run.
     """
     wanted = fetch_wanted(config, github)
     plan = build_plan(

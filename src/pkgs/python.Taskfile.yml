@@ -1,0 +1,111 @@
+# Tasks for one Python package, the same for every package. The root Taskfile includes this file
+# once per package, with PACKAGE set and the package folder as the working directory, so run them
+# as `task <package>:<name>`, for example `task i3-scripts:check`.
+version: '3'
+
+vars:
+  FLAKE:
+    sh: git rev-parse --show-toplevel
+  DEV: nix develop {{.FLAKE}}#{{.PACKAGE}} --command
+
+tasks:
+  build:
+    desc: Build the package with Nix. The build also runs lint, types and the tests.
+    summary: |
+      Builds the package as the hosts get it. The build runs ruff, mypy and pytest with the
+      coverage floor, so a green build means every check passed.
+
+      Usage:
+        task <package>:build
+    cmds:
+      - nix build {{.FLAKE}}#{{.PACKAGE}} --print-build-logs --no-link
+
+  run:
+    desc: "Run the Nix-built main program. Arguments go after --, e.g. task gh-todoist-sync:run -- --help"
+    summary: |
+      Runs the package's main program (meta.mainProgram in package.nix) as built by Nix.
+
+      Usage:
+        task <package>:run -- <arguments>
+    cmds:
+      - nix run {{.FLAKE}}#{{.PACKAGE}} -- {{.CLI_ARGS}}
+
+  test:
+    desc: Run the unit tests without coverage. Arguments after -- go to pytest.
+    summary: |
+      Runs pytest in the package's dev shell, against the editable install of src/.
+
+      Usage:
+        task <package>:test
+        task <package>:test -- -k name -x
+    cmds:
+      - "{{.DEV}} python -m pytest --no-cov {{.CLI_ARGS}}"
+
+  coverage:
+    desc: Run the unit tests with branch coverage and write the report to tests/coverage/.
+    summary: |
+      Runs pytest with branch coverage and fails under the package's floor
+      ([tool.coverage.report] fail_under).
+
+      Usage:
+        task <package>:coverage
+    cmds:
+      - "{{.DEV}} python -m pytest {{.CLI_ARGS}}"
+      - echo "HTML report {{.TASKFILE_DIR}}/tests/coverage/html/index.html"
+
+  lint:
+    desc: Check lint and formatting with ruff, types with mypy, and ROS 2 compliance.
+    summary: |
+      Runs ruff check, ruff format --check and mypy with the package's pyproject.toml settings,
+      then ros-lint (ROS's own flake8 and pydocstyle configuration), as the Nix build does.
+
+      Usage:
+        task <package>:lint
+    cmds:
+      - "{{.DEV}} ruff check ."
+      - "{{.DEV}} ruff format --check ."
+      - "{{.DEV}} mypy"
+      - "{{.DEV}} ros-lint"
+
+  format:
+    desc: Format the code and apply ruff's safe fixes.
+    summary: |
+      Formats with ruff and applies the fixes ruff marks safe.
+
+      Usage:
+        task <package>:format
+    cmds:
+      - "{{.DEV}} ruff format ."
+      - "{{.DEV}} ruff check --fix ."
+
+  check:
+    desc: Run lint, types, ROS compliance and the tests with coverage, as the Nix build does.
+    summary: |
+      Everything the Nix build checks, in the dev shell, without building the package.
+
+      Usage:
+        task <package>:check
+    cmds:
+      - task: lint
+      - task: coverage
+
+  shell:
+    desc: Open the package's dev shell (pinned Python, the package installed editable, ruff, mypy).
+    summary: |
+      Opens the dev shell from the Python standard (src/pkgs/python-package.nix).
+
+      Usage:
+        task <package>:shell
+    interactive: true
+    cmds:
+      - nix develop {{.FLAKE}}#{{.PACKAGE}}
+
+  clean:
+    desc: Remove the venv, caches and the coverage report.
+    summary: |
+      Deletes what the dev shell and the tests leave in the package folder.
+
+      Usage:
+        task <package>:clean
+    cmds:
+      - rm -rf .venv .pytest_cache .ruff_cache .mypy_cache tests/coverage

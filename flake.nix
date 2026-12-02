@@ -120,19 +120,16 @@
       vm = import ./src/vm { pkgs = pkgs-unstable; };
     in
     {
-      packages.${system} =
-        localPackages
-        // import ./src/pkgs/i3-scripts { inherit pkgs; }
-        // {
-          # Run the assistant in a VM: `nix run github:fnivek/my_nix_configs#start-vm`.
-          inherit (vm)
-            start-vm
-            stop-vm
-            assistant-vm
-            vm-ssh
-            reset-vm
-            ;
-        };
+      packages.${system} = localPackages // {
+        # Run the assistant in a VM: `nix run github:fnivek/my_nix_configs#start-vm`.
+        inherit (vm)
+          start-vm
+          stop-vm
+          assistant-vm
+          vm-ssh
+          reset-vm
+          ;
+      };
 
       # Kevin's base dev environment, e.g. `use flake github:fnivek/my_nix_configs#kev-dev`.
       devShells =
@@ -143,11 +140,11 @@
           {
             ${system} = {
               vm = vm.shell;
-              gh-todoist-sync = import ./src/pkgs/gh-todoist-sync/shell.nix {
-                pkgs = pkgs-unstable;
-                inherit (localPackages) gh-todoist-sync;
-              };
-            };
+            }
+            # Every Python package's dev shell, from the Python standard (src/pkgs/python-package.nix).
+            // nixpkgs.lib.mapAttrs (_: package: package.devShell) (
+              nixpkgs.lib.filterAttrs (_: package: package ? devShell) localPackages
+            );
           };
 
       nixosConfigurations = builtins.listToAttrs (
