@@ -146,6 +146,20 @@ all of it.
 The flake exposes the dev shell (`devShells.<system>.<name>`) on its own, and `task lint` picks
 the package up on its own.
 
+### Two shapes in `src/pkgs/default.nix`
+
+The entries in `src/pkgs/default.nix` do not all look alike, on purpose:
+
+- **Just a Python package** (gh-todoist-sync): one inline line,
+  `<name> = callPythonPackage ./<name>/package.nix { };`. This is the normal case.
+- **A Python package plus outputs built around it** (i3-scripts): the folder also has a
+  `default.nix` that builds non-Python outputs (`focus-history-server-launch`, `toggle-touchpad`,
+  `toggle-displays`). The launcher needs the built Python package, so the package is bound once in
+  `let`, exported with `inherit`, passed to the folder's `default.nix`, and that file's outputs are
+  merged in with `//`. That is why `i3-scripts` appears three times.
+
+A package moves to the second shape only when it gains outputs that are not the Python package.
+
 ### Customizing a package
 
 The standard leaves these points open. Each one is used by a package today, named in brackets.
