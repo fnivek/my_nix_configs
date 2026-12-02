@@ -3,6 +3,7 @@
 #   mkKevShell           a project shell: base tools + language modules + generated .helix/
 #   mkDevcontainerShell  the same, with the toolchain in a team dev container
 #   mkRos2Shell          a devcontainer shell for a ROS 2 workspace
+#   mkMoveItProShell     a devcontainer shell for a MoveIt Pro workspace
 #
 # Extend without editing the mechanism: a new language is a new file in languages/ (found on its
 # own), a new kind of shell is a new file in lib/ built on mkKevShell or mkDevcontainerShell, and a
@@ -76,6 +77,15 @@ let
       mkDevcontainerShell
       ;
   };
+  mkMoveItProShell = import ./lib/moveit-pro.nix {
+    inherit
+      pkgs
+      lib
+      merge
+      mkDevcontainerShell
+      vscodeExtensionsFor
+      ;
+  };
   shells = import ./shells.nix {
     inherit
       pkgs
@@ -87,14 +97,21 @@ let
 in
 {
   inherit
+    pkgs
     mkKevShell
     mkDevcontainerShell
     mkRos2Shell
+    mkMoveItProShell
     languageModules
     ;
   inherit shells;
   checks = import ./tests.nix {
-    inherit pkgs mkKevShell mkDevcontainerShell;
+    inherit
+      pkgs
+      mkKevShell
+      mkDevcontainerShell
+      mkMoveItProShell
+      ;
     inherit (shells) kev-dev;
   };
 }

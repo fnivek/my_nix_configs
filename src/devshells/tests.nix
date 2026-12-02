@@ -3,6 +3,7 @@
   pkgs,
   mkKevShell,
   mkDevcontainerShell,
+  mkMoveItProShell,
   kev-dev,
 }:
 let
@@ -19,6 +20,11 @@ let
     image = "debian:bookworm-slim";
     prefix = "dct";
     languages = [ "bash" ];
+  };
+  moveItProShell = mkMoveItProShell {
+    name = "moveit-pro-test";
+    image = "moveit-pro-overlay-dev:test";
+    username = "tester";
   };
   hookFile = s: pkgs.writeText "${s.name}-hook" s.shellHook;
 in
@@ -55,6 +61,36 @@ in
           .devcontainer/devcontainer.json >/dev/null || fail "language extensions"
         ! grep -q /nix/store .devcontainer/devcontainer.json || fail "json has store paths"
         [ -z "$(git status --porcelain)" ] || fail "devcontainer files show in git status"
+        touch $out
+      '';
+
+  # A MoveIt Pro shell mounts the workspace where moveit_pro does, formats C++ through clangd (the
+  # workspace's .clang-format) rather than ament's uncrustify, and keeps both the clangd extension
+  # and its languages' extensions in a store-path-free json. mp-build passes --symlink-install
+  # itself.
+  moveit-pro-shell =
+    let
+      json = moveItProShell.devcontainerJson;
+      inherit (json.customizations.vscode) extensions;
+      cpp = pkgs.lib.findFirst (
+        language: language.name == "cpp"
+      ) { } moveItProShell.helixConfig.languages.language;
+    in
+    assert json.workspaceFolder == "/home/tester/user_ws";
+    assert json.remoteUser == "tester";
+    assert builtins.elem "llvm-vs-code-extensions.vscode-clangd" extensions;
+    assert builtins.elem "ms-python.python" extensions;
+    assert cpp.auto-format && !(cpp ? formatter);
+    pkgs.runCommand "moveit-pro-shell"
+      {
+        json = builtins.toJSON json;
+        inherit (moveItProShell) nativeBuildInputs;
+      }
+      ''
+        ! grep -q /nix/store <<< "$json" || { echo "FAIL: json has store paths"; exit 1; }
+        # Same paths as `moveit_pro build`, whatever the image's colcon defaults say.
+        grep -q -- '--symlink-install' "$(command -v mp-build)" \
+          || { echo "FAIL: mp-build does not pass --symlink-install"; exit 1; }
         touch $out
       '';
 

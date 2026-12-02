@@ -97,10 +97,10 @@ traps, both handled in `languages/systemrdl.nix`:
   fails the build.
 
 Languages today: bash, cpp, docker, json, markdown, nix, python, rust, systemrdl, tcl, toml, xml
-(with URDF and xacro), yaml. They follow ROS 2's standards (CONTRIBUTING.md). `cpp` formats with uncrustify and ament's
-`ament_code_style.cfg` (pinned from ament_lint, as `ament_uncrustify` does, also as
-`ros-format-cpp`), and provides cpplint, cppcheck and clangd. A project with its own style, such
-as a `.clang-format`, sets its formatter in its shell's `helix` argument.
+(with URDF and xacro), yaml. They follow ROS 2's standards (CONTRIBUTING.md). `cpp` formats with
+uncrustify and ament's `ament_code_style.cfg` (pinned from ament_lint, as `ament_uncrustify` does,
+also as `ros-format-cpp`), and provides cpplint, cppcheck and clangd. A project with its own
+style, such as a `.clang-format`, sets its formatter in its shell's `helix` argument.
 
 | Language | Language server | Also |
 |---|---|---|
@@ -135,13 +135,28 @@ The generated json is team-shaped and Nix-free, so it can be committed for teamm
 Code or the devcontainer CLI. The personal mounts (`/nix`, the Helix config, X11) are added by
 `<prefix>-up`, never written into the json. `mkRos2Shell` specializes it for a ROS 2 workspace
 (`/ws` layout, persistent build, install and log, colcon with a compile database, ament-style
-formatting, ROS-sourced pylsp, `ros-build`). `example-devcontainer` is a working template.
+formatting, ROS-sourced pylsp, `ros-build`). `mkMoveItProShell` specializes it for a MoveIt Pro
+workspace (the repo mounted at `/home/<username>/user_ws` as `moveit_pro` does, MoveIt's overlays
+sourced, C++ formatted by clangd from the workspace's `.clang-format`, `mp-build`, and a
+`moveit_pro` wrapper on the system Python). `example-devcontainer` is a working template.
 
 ## Adding a kind of shell
 
-A new kind (a MoveIt Pro workspace, a shell around a Makefile project, ...) is a new file in
+A new kind (a shell around a Makefile project, ...) is a new file in
 `lib/` built on `mkKevShell` or `mkDevcontainerShell`, exported from `default.nix`. The existing
 kinds do not change. `lib/ros2.nix` is the example.
+
+## Shells kept in another repo
+
+A repo of shells that do not belong here (work projects) builds them on this mechanism through
+the flake's `lib.devshells.<system>`: `pkgs`, `mkKevShell`, `mkDevcontainerShell`, `mkRos2Shell`,
+`mkMoveItProShell` and `languageModules`. Its `.envrc` points the input at the local checkout, so
+its shells match the system you switched to:
+
+```bash
+use flake /path/to/other-repo#<shell> \
+  --override-input my-nix-configs "path:$HOME/src/my_nix_configs"
+```
 
 ## Where tools go
 
@@ -166,5 +181,6 @@ then the image, no exceptions).
 
 `nix flake check` runs `tests.nix`: entering a shell in a repo subfolder writes the merged files
 and excludes exactly those paths once, a devcontainer json carries the image and the languages'
-extensions and no store paths, an unknown language is an error, kev-dev's main tools start, and
-kev-dev's `hx` loads the SystemRDL grammar and highlights.
+extensions and no store paths, an unknown language is an error, a MoveIt Pro shell's json and C++
+formatter are what MoveIt Pro expects, kev-dev's main tools start, and kev-dev's `hx` loads the
+SystemRDL grammar and highlights.
