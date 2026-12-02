@@ -125,10 +125,11 @@ def sections(ctx: click.Context) -> None:
 @click.pass_context
 def projects(ctx: click.Context) -> None:
     """
-    Print which Todoist project new tasks go to, in the order the rules are tried.
+    Print which Todoist project each task belongs in, in the order the rules are tried.
 
     Reads only config.toml. A GitHub project mapping wins over a repository mapping, which wins
-    over the default. The project applies when a task is created. Moving it later is yours.
+    over the default. Every sync moves tasks to these projects, so a changed mapping moves
+    existing tasks.
     """
     click.echo(report.projects_table(_load(ctx)))
 

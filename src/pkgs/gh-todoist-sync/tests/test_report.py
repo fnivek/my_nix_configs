@@ -116,6 +116,31 @@ def test_describe_update_section_only_keeps_current_title() -> None:
     )
 
 
+def test_describe_update_project_move_without_section_shows_section_dropped() -> None:
+    """A move to another project's top level says the task leaves its section."""
+    workspace = Workspace(
+        projects={'Robot': 'p-robot', 'Work': 'p-work'},
+        sections={('p-robot', 'WIP'): 's-wip'},
+    )
+    task = make_task(content='Review PR#5', project_id='p-robot', section_id='s-wip')
+
+    text = describe_update(
+        workspace,
+        task,
+        url=URL,
+        title=None,
+        labels=None,
+        section_id=None,
+        project_id='p-work',
+    )
+
+    assert text == (
+        f'UPDATE  Review PR#5\n        {URL}\n'
+        '        project: Robot -> Work\n'
+        '        section: WIP -> (no section) (project Work)'
+    )
+
+
 def test_describe_update_reopened_shows_where_and_why() -> None:
     """A reopened task says where it is and that GitHub still has it open."""
     task = make_task(content='Review PR#5', project_id='p-robot', section_id='s-wip')

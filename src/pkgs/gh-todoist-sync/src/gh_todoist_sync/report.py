@@ -81,12 +81,14 @@ def describe_update(  # noqa: PLR0913 - before and after of each changed propert
     title: str | None,
     labels: Sequence[str] | None,
     section_id: str | None,
+    project_id: str | None = None,
     reopened: bool = False,
 ) -> str:
     """
     Describe the changes to an existing task. ``None`` means that property is unchanged.
 
-    A reopened task also shows where it is and why it came back.
+    A task moved to another project without a section leaves its section, which is shown too. A
+    reopened task also shows where it is and why it came back.
     """
     details: list[str] = []
     if reopened:
@@ -98,11 +100,16 @@ def describe_update(  # noqa: PLR0913 - before and after of each changed propert
         details.append(f'title: {plain(task.content)} -> {plain(title)}')
     if labels is not None:
         details.append(f'labels: {_labels(task.labels)} -> {_labels(labels)}')
-    if section_id is not None:
+    if project_id is not None:
+        details.append(
+            f'project: {workspace.project_name(task.project_id)} -> '
+            f'{workspace.project_name(project_id)}',
+        )
+    if section_id is not None or (project_id is not None and task.section_id is not None):
         details.append(
             f'section: {workspace.section_name(task.section_id)} -> '
             f'{workspace.section_name(section_id)} '
-            f'(project {workspace.project_name(task.project_id)})',
+            f'(project {workspace.project_name(project_id or task.project_id)})',
         )
     if reopened:
         details.append(f'reason: {REOPEN_REASON}')
@@ -177,9 +184,10 @@ def _render(rows: list[list[str]]) -> str:
 
 def projects_table(config: Config) -> str:
     """
-    Return which Todoist project a new task goes to, in the order the rules are tried.
+    Return which Todoist project a task belongs in, in the order the rules are tried.
 
-    A GitHub project mapping wins over a repository mapping, which wins over the default.
+    A GitHub project mapping wins over a repository mapping, which wins over the default. Every
+    run moves tasks to these projects, so a changed mapping moves existing tasks.
     """
     rows = [['#', 'match', 'github', 'todoist project']]
     rows += [

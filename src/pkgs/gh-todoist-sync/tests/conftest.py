@@ -68,7 +68,7 @@ def make_task(  # noqa: PLR0913 - test builder with defaults
     *,
     url: str | None = None,
     content: str = 'Review acme/robot #5 Fix motor',
-    project_id: str = 'p-work',
+    project_id: str = 'p-robot',
     section_id: str | None = None,
     labels: tuple[str, ...] = ('gh', 'gh_review'),
     extra_description: str = '',
@@ -102,7 +102,13 @@ def config() -> Config:
 def workspace() -> Workspace:
     """Return Todoist projects and sections matching the ``config`` fixture."""
     return Workspace(
-        projects={'Work': 'p-work', 'Robot': 'p-robot', 'Sprint board': 'p-sprint'},
+        projects={
+            'Inbox': 'p-inbox',
+            'Work': 'p-work',
+            'Robot': 'p-robot',
+            'Sprint board': 'p-sprint',
+        },
+        inbox_id='p-inbox',
         sections={
             ('p-robot', 'WIP'): 's-robot-wip',
             ('p-robot', 'Blocked'): 's-robot-blocked',
@@ -224,7 +230,10 @@ class FakeTodoist:
                 'items': self.completed,
                 'next_cursor': None,
             },
-            '/api/v1/projects': {'results': [_project('p-work', 'Work')], 'next_cursor': None},
+            '/api/v1/projects': {
+                'results': [_project('p-inbox', 'Inbox', inbox=True), _project('p-work', 'Work')],
+                'next_cursor': None,
+            },
             '/api/v1/sections': {
                 'results': [_section('s-wip', 'p-work', 'WIP')],
                 'next_cursor': None,
@@ -252,10 +261,11 @@ class FakeTodoist:
         ]
 
 
-def _project(project_id: str, name: str) -> dict[str, Any]:
+def _project(project_id: str, name: str, *, inbox: bool = False) -> dict[str, Any]:
     return {
         'id': project_id,
         'name': name,
+        'inbox_project': inbox,
         'description': '',
         'child_order': 1,
         'color': 'grey',

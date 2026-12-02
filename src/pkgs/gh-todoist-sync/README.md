@@ -25,7 +25,7 @@ Review [acme/robot](https://github.example.com/acme/robot) [PR#5 Fix motor](http
 3. `gh-todoist-sync sync --dry-run` previews the changes. The timer does the rest.
 
 Copy `config.toml` from the first machine to the second instead of answering differently there.
-Two machines with different mappings would keep undoing each other's section moves.
+Two machines with different mappings would keep undoing each other's project and section moves.
 
 ## Usage
 
@@ -35,7 +35,7 @@ Two machines with different mappings would keep undoing each other's section mov
 | `gh-todoist-sync sync --dry-run` | Print the changes without making them |
 | `gh-todoist-sync setup` | Create or update the configuration interactively |
 | `gh-todoist-sync sections` | Each search's priority, query and section per status (reads only `config.toml`) |
-| `gh-todoist-sync projects` | Which Todoist project new tasks go to, rules in the order tried (reads only `config.toml`) |
+| `gh-todoist-sync projects` | Which Todoist project each task belongs in, rules in the order tried (reads only `config.toml`) |
 | `gh-todoist-sync --help` | Every option |
 | `systemctl --user list-timers gh-todoist-sync` | When it runs next |
 | `gh-todoist-sync sync --allow-mass-close` | Sync even when it completes most tasks at once |
@@ -55,6 +55,10 @@ UPDATE  Address review on acme/robot PR#7 Add encoder
         title: acme/robot PR#7 Add encoder -> Address review on acme/robot PR#7 Add encoder
         labels: state_waiting, gh, gh_authored -> state_waiting, gh, gh_changes_requested
         section: Blocked -> WIP (project Robot)
+UPDATE  Review acme/robot PR#8 Tune gains
+        https://github.example.com/acme/robot/pull/8
+        project: Work -> Robot
+        section: (no section) -> WIP (project Robot)
 REOPEN  acme/robot PR#9 Add limits
         https://github.example.com/acme/robot/pull/9
         project: Robot | section: WIP
@@ -63,10 +67,10 @@ DONE    Review acme/arm PR#3 Calibrate arm
         https://github.example.com/acme/arm/pull/3
         project: Robot | section: WIP
         reason: no longer matches any search (closed, merged, reviewed or unassigned)
-Dry run: 4 change(s) planned. Nothing was sent to Todoist.
+Dry run: 5 change(s) planned. Nothing was sent to Todoist.
 ```
 
-A real run ends with `4 change(s) applied to Todoist.` instead, and a run with nothing to do
+A real run ends with `5 change(s) applied to Todoist.` instead, and a run with nothing to do
 prints `No changes. Todoist already matches GitHub.` The timer's runs land in the journal.
 
 ## Where things live
@@ -113,7 +117,7 @@ table and then in the global `[status_sections]` table:
 2. `"(no status)"`, only for items with no status,
 3. `"*"`, which matches anything left.
 
-If none match, or the task's current project has no section with that name, the section is left
+If none match, or the task's project has no section with that name, the section is left
 alone. `gh-todoist-sync sections` prints the result for every search and status:
 
 ```
@@ -164,15 +168,22 @@ Title placeholders: `{repo}`, `{repo_url}`, `{number}`, `{title}`, `{url}`, `{ki
 
 ## How the sync behaves
 
-- **Ownership.** GitHub sets the task title, the section, completion, the `gh` label and the
-  labels named in `queries`. You own every other label (`state_waiting`, ...), the project once
-  the task exists, priority, due date, description text and comments.
+- **Ownership.** GitHub and `config.toml` set the task title, the project, the section,
+  completion, the `gh` label and the labels named in `queries`. You own every other label
+  (`state_waiting`, ...), priority, due date, description text and comments.
+- **Projects.** Every run puts each task in the project its mappings give: the first mapped
+  GitHub project, then the repository, then `default_project`, then the Inbox (`gh-todoist-sync
+  projects` prints the rules). So changing a mapping moves the existing tasks on the next run
+  (`UPDATE` with a `project:` line), and a task moved by hand in Todoist moves back. A task moves
+  straight into its section when the new project has it, and to the project's top level when it
+  does not. A mapping to a project Todoist does not have leaves the tasks where they are and
+  logs a warning, so a typo never moves tasks to the Inbox.
 - **Labels you remove from `config.toml`** stop being managed, so they stay on existing tasks
   as your own labels. Remove them in Todoist if you no longer want them.
 - **Identity.** A task belongs to the sync while it has the `gh` label and a
   `gh-todoist-sync: <url>` line in its description. Notes above that line are yours.
-- **Sections.** See [Sections](#sections). The section is looked up by name in the project the
-  task is in now.
+- **Sections.** See [Sections](#sections). The section is looked up by name in the task's
+  project.
 - **Done.** When an item is closed, merged or no longer matches a search, its task is completed.
   GitHub decides done: a task you check off in Todoist while its item is still open is reopened
   on the next run (`REOPEN` in the report). Set `completed_lookback_days` (1 to 89) to make
@@ -222,9 +233,8 @@ strict, a branch coverage floor of 90%. Here also: tests in Arrange-Act-Assert f
 | `src/gh_todoist_sync/todoist.py` | Reads through the official SDK, writes through `/api/v1/sync` |
 | `src/gh_todoist_sync/config.py` | Config file and token handling |
 | `tests/` | Unit tests. `conftest.py` holds the fakes |
-| `package.nix` | Nix package. The version comes from `pyproject.toml` |
-| `shell.nix` | Dev shell used by the tasks |
-| `Taskfile.yml` | The tasks above, included by the root `Taskfile.yml` |
+| `package.nix` | Nix package, built by the repo's Python standard (`../python-package.nix`), which also makes the dev shell. The version comes from `pyproject.toml` |
+| `../python.Taskfile.yml` | The tasks above, shared by every Python package, included by the root `Taskfile.yml` |
 | `../../modules/gh-todoist-sync.nix` | home-manager module: package and systemd timer |
 
 ### Dependencies

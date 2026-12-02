@@ -98,8 +98,9 @@ GLOBAL_SPECIALS = '\n\n'
 
 def test_setup_first_run_writes_mappings_token_and_built_in_searches(tmp_path: Path) -> None:
     """A first setup saves the token, every mapping chosen and the built-in searches."""
+    # Projects are offered sorted: 1 is Inbox, 2 is Work.
     answers = (
-        _answers(HOST, 'tok', '1', '1', '1', 'WIP') + GLOBAL_SPECIALS + KEEP_BUILT_IN_SECTIONS
+        _answers(HOST, 'tok', '2', '2', '2', 'WIP') + GLOBAL_SPECIALS + KEEP_BUILT_IN_SECTIONS
     )
 
     result = _invoke(tmp_path, ['setup'], github=_github(), user_input=answers)
@@ -360,6 +361,7 @@ def test_sync_real_run_reports_section_move_and_done(tmp_path: Path) -> None:
     """After tasks exist, a run says which task moved where and which was completed."""
     config = Config(
         github_host=HOST,
+        default_project='Work',
         queries=(REVIEW,),
         status_sections={'In Progress': 'WIP'},
     )

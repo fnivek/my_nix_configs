@@ -17,10 +17,10 @@ Decide which Todoist commands bring the tasks in line with GitHub.
 The plan is a pure function of GitHub's items and Todoist's tasks, so any machine running it at
 any time computes the same commands. Field ownership:
 
-* GitHub owns: task content, the section (from the query and project status), completion,
-  managed labels.
-* The user owns: every other label, the project once the task exists, priority, due date,
-  description text and comments.
+* GitHub and the config own: task content, the project (from the config's mappings, on every
+  run, so a changed mapping moves existing tasks), the section (from the query and project
+  status), completion, managed labels.
+* The user owns: every other label, priority, due date, description text and comments.
 
 Completion belongs to GitHub by default: a task completed in Todoist while its item is still open
 is reopened. ``completed_lookback_days`` makes Todoist completion a dismissal for that long.
@@ -163,7 +163,7 @@ def _status(config: Config, item: GitHubItem) -> str | None:
 
 
 def target_project(config: Config, item: GitHubItem) -> str | None:
-    """Return the Todoist project name for a new task, or ``None`` for the Inbox."""
+    """Return the Todoist project name for an item's task, or ``None`` for the Inbox."""
     for project in item.projects:
         if project.project in config.github_projects:
             return config.github_projects[project.project]
@@ -219,11 +219,37 @@ def _plan_create(config: Config, workspace: Workspace, wanted: Wanted, plan: Pla
     )
 
 
-def _plan_update(
+def _destination(
     config: Config,
     workspace: Workspace,
     wanted: Wanted,
     task: TaskInfo,
+    warnings: list[str],
+) -> str:
+    """
+    Return the id of the project ``task`` belongs in now.
+
+    A mapped project missing from Todoist, or an Inbox Todoist did not name, keeps the task where
+    it is: a typo in the config never dumps tasks into the Inbox.
+    """
+    project_name = target_project(config, wanted.item)
+    if project_name is None:
+        return workspace.inbox_id or task.project_id
+    project_id = workspace.projects.get(project_name)
+    if project_id is None:
+        warning = f"Todoist project '{project_name}' not found, leaving tasks where they are"
+        if warning not in warnings:
+            warnings.append(warning)
+        return task.project_id
+    return project_id
+
+
+def _plan_update(  # noqa: PLR0913 - the task, its target, and where to warn
+    config: Config,
+    workspace: Workspace,
+    wanted: Wanted,
+    task: TaskInfo,
+    warnings: list[str],
     *,
     reopen: bool = False,
 ) -> tuple[list[Command], str] | None:
@@ -232,7 +258,9 @@ def _plan_update(
     title = rendered if task.content != rendered else None
     desired = _desired_labels(config, wanted, task.labels)
     labels = desired if set(desired) != set(task.labels) else None
-    section_id = _section_id(config, workspace, task.project_id, wanted)
+    project_id = _destination(config, workspace, wanted, task, warnings)
+    new_project = project_id if project_id != task.project_id else None
+    section_id = _section_id(config, workspace, project_id, wanted)
     move_to = section_id if section_id and section_id != task.section_id else None
 
     commands: list[Command] = []
@@ -247,9 +275,18 @@ def _plan_update(
         commands.append(
             Command('item_update', {'id': task.id, **changes}, uuid=str(uuid.uuid4())),
         )
+    # A section belongs to one project, so moving to the section moves to its project too.
     if move_to is not None:
         commands.append(
             Command('item_move', {'id': task.id, 'section_id': move_to}, uuid=str(uuid.uuid4())),
+        )
+    elif new_project is not None:
+        commands.append(
+            Command(
+                'item_move',
+                {'id': task.id, 'project_id': new_project},
+                uuid=str(uuid.uuid4()),
+            ),
         )
     if not commands:
         return None
@@ -260,6 +297,7 @@ def _plan_update(
         title=title,
         labels=labels,
         section_id=move_to,
+        project_id=new_project,
         reopened=reopen,
     )
 
@@ -332,12 +370,12 @@ def build_plan(  # noqa: PLR0913 - every input is a distinct piece of state
         finished = done.get(url)
         change = None
         if task is not None:
-            change = _plan_update(config, workspace, entry, task)
+            change = _plan_update(config, workspace, entry, task, plan.warnings)
         elif finished is None:
             _plan_create(config, workspace, entry, plan)
         elif not _dismissed(config, finished, now):
             # Still open on GitHub, so GitHub has the last word: bring the task back.
-            change = _plan_update(config, workspace, entry, finished, reopen=True)
+            change = _plan_update(config, workspace, entry, finished, plan.warnings, reopen=True)
         if change is not None:
             plan.add(*change)
 
