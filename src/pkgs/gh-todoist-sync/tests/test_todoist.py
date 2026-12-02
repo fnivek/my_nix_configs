@@ -71,7 +71,8 @@ def test_workspace_maps_projects_and_sections_by_name() -> None:
 
     workspace = client.workspace()
 
-    assert workspace.projects == {'Work': 'p-work'}
+    assert workspace.projects == {'Inbox': 'p-inbox', 'Work': 'p-work'}
+    assert workspace.inbox_id == 'p-inbox'
     assert workspace.sections == {('p-work', 'WIP'): 's-wip'}
     assert workspace.section_names() == ['WIP']
 

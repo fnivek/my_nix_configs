@@ -216,17 +216,127 @@ def test_build_plan_user_labels_are_kept_and_stale_managed_labels_removed(
     assert plan.commands[0].args == {'id': 't1', 'labels': ['state_waiting', 'gh', 'gh_review']}
 
 
-def test_build_plan_task_moved_by_user_keeps_project(
+def test_build_plan_task_in_another_project_moves_to_mapped_project(
     config: Config,
     workspace: Workspace,
 ) -> None:
-    """The project belongs to the user after creation: no command moves it back."""
+    """The config owns the project: a task anywhere else moves to the mapped one."""
     wanted = wanted_items([(REVIEW, [make_item()])])
     task = make_task(content=TITLE, project_id='p-personal')
 
     plan = build_plan(config, workspace, wanted, [task], [])
 
+    assert [(c.type, c.args) for c in plan.commands] == [
+        ('item_move', {'id': 't1', 'project_id': 'p-robot'}),
+    ]
+
+
+def test_build_plan_changed_mapping_moves_task_into_mapped_section(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """After a mapping change the task lands in the new project's section in one move."""
+    item = make_item(projects=(ProjectStatus('Board', 'In Progress'),))
+    wanted = wanted_items([(REVIEW, [item])])
+    task = make_task(content=TITLE, project_id='p-work')
+
+    plan = build_plan(config, workspace, wanted, [task], [])
+
+    assert [(c.type, c.args) for c in plan.commands] == [
+        ('item_move', {'id': 't1', 'section_id': 's-robot-wip'}),
+    ]
+
+
+def test_build_plan_task_in_mapped_project_and_section_is_left_alone(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """A task already where the config puts it gets no command, so runs do not churn."""
+    item = make_item(projects=(ProjectStatus('Board', 'In Progress'),))
+    wanted = wanted_items([(REVIEW, [item])])
+    task = make_task(content=TITLE, project_id='p-robot', section_id='s-robot-wip')
+
+    plan = build_plan(config, workspace, wanted, [task], [])
+
     assert plan.commands == []
+
+
+@pytest.mark.parametrize(
+    ('inbox_id', 'expected'),
+    [
+        pytest.param(
+            'p-inbox', [('item_move', {'id': 't1', 'project_id': 'p-inbox'})], id='inbox'
+        ),
+        pytest.param(None, [], id='inbox unknown'),
+    ],
+)
+def test_build_plan_unmapped_item_without_default_moves_to_inbox(
+    workspace: Workspace,
+    inbox_id: str | None,
+    expected: list[tuple[str, dict[str, str]]],
+) -> None:
+    """With no mapping and no default project the Inbox is the target, when Todoist names it."""
+    config = Config(github_host='h', queries=(REVIEW,))
+    workspace = dataclasses.replace(workspace, inbox_id=inbox_id)
+    wanted = wanted_items([(REVIEW, [make_item()])])
+    task = make_task(content=TITLE, project_id='p-work')
+
+    plan = build_plan(config, workspace, wanted, [task], [])
+
+    assert [(c.type, c.args) for c in plan.commands] == expected
+
+
+def test_build_plan_missing_mapped_project_leaves_task_with_warning(
+    workspace: Workspace,
+) -> None:
+    """A mapping to a deleted or misspelled project never dumps tasks into the Inbox."""
+    config = Config(github_host='h', repo_projects={'acme/robot': 'Gone'}, queries=(REVIEW,))
+    wanted = wanted_items([(REVIEW, [make_item()])])
+    task = make_task(content=TITLE, project_id='p-work')
+
+    plan = build_plan(config, workspace, wanted, [task], [])
+
+    assert plan.commands == []
+    assert plan.warnings == ["Todoist project 'Gone' not found, leaving tasks where they are"]
+
+
+def test_build_plan_missing_mapped_project_warns_once_for_many_tasks(
+    workspace: Workspace,
+) -> None:
+    """One missing project is one warning, however many tasks map to it."""
+    config = Config(github_host='h', repo_projects={'acme/robot': 'Gone'}, queries=(REVIEW,))
+    items = [make_item(5), make_item(6)]
+    wanted = wanted_items([(REVIEW, items)])
+    tasks = [
+        make_task(
+            f't{item.number}', url=item.url, content=f'Review acme/robot #{item.number} Fix motor'
+        )
+        for item in items
+    ]
+
+    plan = build_plan(config, workspace, wanted, tasks, [])
+
+    assert len(plan.warnings) == 1
+
+
+def test_build_plan_project_move_report_names_old_and_new_project(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """The report says which project the task leaves and which section it lands in."""
+    item = make_item(projects=(ProjectStatus('Board', 'In Progress'),))
+    wanted = wanted_items([(REVIEW, [item])])
+    task = make_task(content=TITLE, project_id='p-work')
+
+    plan = build_plan(config, workspace, wanted, [task], [])
+
+    assert plan.changes == [
+        (
+            f'UPDATE  {TITLE}\n        {ITEM_URL}\n'
+            '        project: Work -> Robot\n'
+            '        section: (no section) -> WIP (project Robot)'
+        ),
+    ]
 
 
 def test_build_plan_status_change_moves_section_within_current_project(
@@ -244,14 +354,14 @@ def test_build_plan_status_change_moves_section_within_current_project(
     assert plan.commands[0].args == {'id': 't1', 'section_id': 's-robot-blocked'}
 
 
-def test_build_plan_section_missing_in_current_project_leaves_section(
+def test_build_plan_section_missing_in_mapped_project_leaves_section(
     config: Config,
     workspace: Workspace,
 ) -> None:
     """A project without the mapped section is not given one: the task stays put."""
-    item = make_item(projects=(ProjectStatus('Board', 'Blocked'),))
+    item = make_item(repo='acme/arm', projects=(ProjectStatus('Board', 'Blocked'),))
     wanted = wanted_items([(REVIEW, [item])])
-    task = make_task(content=TITLE, project_id='p-work')
+    task = make_task(url=item.url, content='Review acme/arm #5 Fix motor', project_id='p-work')
 
     plan = build_plan(config, workspace, wanted, [task], [])
 
@@ -319,6 +429,22 @@ def test_build_plan_reopen_also_applies_github_changes(
 
     assert [c.type for c in plan.commands] == ['item_uncomplete', 'item_move']
     assert len(plan.changes) == 1
+
+
+def test_build_plan_reopen_moves_task_to_mapped_project(
+    config: Config,
+    workspace: Workspace,
+) -> None:
+    """A task that comes back is filed where the config puts it now."""
+    wanted = wanted_items([(REVIEW, [make_item()])])
+    finished = dataclasses.replace(_done(1), project_id='p-work')
+
+    plan = build_plan(config, workspace, wanted, [], [finished], now=NOW)
+
+    assert [(c.type, c.args) for c in plan.commands] == [
+        ('item_uncomplete', {'id': 't1'}),
+        ('item_move', {'id': 't1', 'project_id': 'p-robot'}),
+    ]
 
 
 @pytest.mark.parametrize(('days_ago', 'reopened'), [(1, False), (6, False), (8, True)])

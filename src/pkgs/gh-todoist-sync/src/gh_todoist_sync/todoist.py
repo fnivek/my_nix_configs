@@ -100,10 +100,12 @@ class Workspace:
 
     :ivar projects: Project name to id. The first project with a name wins.
     :ivar sections: ``(project id, section name)`` to section id.
+    :ivar inbox_id: Id of the Inbox, where tasks no mapping covers go. ``None`` when unknown.
     """
 
     projects: dict[str, str] = field(default_factory=dict)
     sections: dict[tuple[str, str], str] = field(default_factory=dict)
+    inbox_id: str | None = None
 
     def section_names(self) -> list[str]:
         """Return every distinct section name, sorted."""
@@ -174,14 +176,17 @@ class TodoistClient:
     def workspace(self) -> Workspace:
         """Return every active project and section."""
         projects: dict[str, str] = {}
+        inbox_id = None
         for page in self._api.get_projects(limit=PAGE_LIMIT):
             for project in page:
                 projects.setdefault(project.name, project.id)
+                if project.is_inbox_project:
+                    inbox_id = project.id
         sections: dict[tuple[str, str], str] = {}
         for section_page in self._api.get_sections(limit=PAGE_LIMIT):
             for section in section_page:
                 sections.setdefault((section.project_id, section.name), section.id)
-        return Workspace(projects=projects, sections=sections)
+        return Workspace(projects=projects, sections=sections, inbox_id=inbox_id)
 
     def run_commands(self, commands: Iterable[Command]) -> None:
         """
