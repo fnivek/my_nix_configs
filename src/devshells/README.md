@@ -135,11 +135,14 @@ The generated json is team-shaped and Nix-free, so it can be committed for teamm
 Code or the devcontainer CLI. The personal mounts (`/nix`, the Helix config, X11) are added by
 `<prefix>-up`, never written into the json. `mkRos2Shell` specializes it for a ROS 2 workspace
 (`/ws` layout, persistent build, install and log, colcon with a compile database, ament-style
-formatting, ROS-sourced pylsp, `ros-build`). `example-devcontainer` is a working template.
+formatting, ROS-sourced pylsp, `ros-build`). `mkMoveItProShell` specializes it for a MoveIt Pro
+workspace (the repo mounted at `/home/<username>/user_ws` as `moveit_pro` does, MoveIt's overlays
+sourced, C++ formatted by clangd from the workspace's `.clang-format`, `mp-build`, and a `moveit_pro`
+wrapper on the system Python). `example-devcontainer` is a working template.
 
 ## Adding a kind of shell
 
-A new kind (a MoveIt Pro workspace, a shell around a Makefile project, ...) is a new file in
+A new kind (a shell around a Makefile project, ...) is a new file in
 `lib/` built on `mkKevShell` or `mkDevcontainerShell`, exported from `default.nix`. The existing
 kinds do not change. `lib/ros2.nix` is the example.
 
@@ -166,5 +169,5 @@ then the image, no exceptions).
 
 `nix flake check` runs `tests.nix`: entering a shell in a repo subfolder writes the merged files
 and excludes exactly those paths once, a devcontainer json carries the image and the languages'
-extensions and no store paths, an unknown language is an error, kev-dev's main tools start, and
+extensions and no store paths, an unknown language is an error, a MoveIt Pro json and its C++ formatting, kev-dev's main tools start, and
 kev-dev's `hx` loads the SystemRDL grammar and highlights.

@@ -3,6 +3,7 @@
   pkgs,
   mkKevShell,
   mkDevcontainerShell,
+  mkMoveItProShell,
   kev-dev,
 }:
 let
@@ -19,6 +20,11 @@ let
     image = "debian:bookworm-slim";
     prefix = "dct";
     languages = [ "bash" ];
+  };
+  moveItProShell = mkMoveItProShell {
+    name = "moveit-pro-test";
+    image = "moveit-pro-overlay-dev:test";
+    username = "tester";
   };
   hookFile = s: pkgs.writeText "${s.name}-hook" s.shellHook;
 in
@@ -57,6 +63,26 @@ in
         [ -z "$(git status --porcelain)" ] || fail "devcontainer files show in git status"
         touch $out
       '';
+
+  # A MoveIt Pro shell mounts the workspace where moveit_pro does, formats C++ through clangd (the
+  # workspace's .clang-format) rather than ament's uncrustify, and keeps both the clangd extension
+  # and its languages' extensions in a store-path-free json.
+  moveit-pro-shell =
+    let
+      json = moveItProShell.devcontainerJson;
+      cpp = pkgs.lib.findFirst (
+        language: language.name == "cpp"
+      ) { } moveItProShell.helixConfig.languages.language;
+    in
+    assert json.workspaceFolder == "/home/tester/user_ws";
+    assert json.remoteUser == "tester";
+    assert builtins.elem "llvm-vs-code-extensions.vscode-clangd" json.customizations.vscode.extensions;
+    assert builtins.elem "ms-python.python" json.customizations.vscode.extensions;
+    assert cpp.auto-format && !(cpp ? formatter);
+    pkgs.runCommand "moveit-pro-shell" { json = builtins.toJSON json; } ''
+      ! grep -q /nix/store <<< "$json" || { echo "FAIL: json has store paths"; exit 1; }
+      touch $out
+    '';
 
   # An unknown language is an evaluation error, not a shell without it.
   devshell-rejects-unknown-language =
