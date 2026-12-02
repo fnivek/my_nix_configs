@@ -99,8 +99,9 @@ ROS ever disagree, the build fails.
 `ament_copyright --add-missing "Kevin French" apache2 <path>` adds both to a new file in the dev
 shell. Each `pyproject.toml` sets `license = "Apache-2.0"`.
 
-Also, by convention: per-file ignores only in `tests/` and each with a reason. Start a new package by
-copying `src/pkgs/i3-scripts/pyproject.toml` and changing the name, scripts and dependencies.
+Also, by convention: per-file ignores only in `tests/` and each with a reason. Start a new
+package by copying `src/pkgs/i3-scripts/pyproject.toml` and changing the name, scripts and
+dependencies.
 
 ### The build is the check
 
@@ -123,16 +124,91 @@ all of it.
 
 2. Add one line to `src/pkgs/default.nix`:
    `<name> = callPythonPackage ./<name>/package.nix { };`
-3. Add its entry to `includes:` in the root `Taskfile.yml` (copy an existing one).
+3. Add its entry to `includes:` in the root `Taskfile.yml`:
+
+   ```yaml
+   includes:
+     <name>:                                   # the namespace: tasks run as `task <name>:check`
+       taskfile: src/pkgs/python.Taskfile.yml  # the shared tasks, the same for every package
+       dir: src/pkgs/<name>                    # every task runs from the package folder
+       vars: {PACKAGE: <name>}                 # which package the shared tasks act on
+   ```
+
+   - `dir` sets the working directory of every task from this include. The shared tasks run
+     `pytest`, `ruff` and `mypy` from the package folder, so they read its `pyproject.toml`.
+   - `PACKAGE` is the package's name in the flake. The shared tasks build
+     `nix build .#{{.PACKAGE}}`, `nix run .#{{.PACKAGE}}` and the dev shell
+     `nix develop .#{{.PACKAGE}}` from it, so it must match the name in `src/pkgs/default.nix`.
+     The namespace key and `PACKAGE` are the same by convention.
 4. `git add` the new files (flakes only see tracked files), then `task <name>:check` and
    `nix build .#<name>`.
 
 The flake exposes the dev shell (`devShells.<system>.<name>`) on its own, and `task lint` picks
 the package up on its own.
 
+### Customizing a package
+
+The standard leaves these points open. Each one is used by a package today, named in brackets.
+
+| To | Do | Example |
+|---|---|---|
+| Add tasks only this package has | A package `Taskfile.yml`, below | |
+| Pin a program the package calls | `makeWrapperArgs` in `package.nix` puts it on the wrapper's `PATH`, `shellPackages` puts it in the dev shell | `gh` [gh-todoist-sync] |
+| Use a non-Python input from the system nixpkgs | Pass it in the second argument of `callPythonPackage` in `src/pkgs/default.nix`. The Python set comes from nixpkgs-unstable, so this keeps it the same as the hosts' copy | `gh`, the same as `programs.gh` [gh-todoist-sync] |
+| Choose what `task <name>:run` runs | `meta.mainProgram` in `package.nix`. Without it, the program named after the package | [gh-todoist-sync] |
+| Add test-only Python packages | `checkDependencies` in `package.nix`, beside the built-in pytest and pytest-cov | |
+| Pass anything else to the build | Any other `package.nix` attribute goes to `buildPythonApplication` unchanged | `meta` |
+| Ship data files | Put them under `src/<import_name>/`. The build sees only `pyproject.toml`, `README.md`, `src/` and `tests/`, so files elsewhere in the folder are left out | |
+| Tighten the standard | Stricter settings in `pyproject.toml` (a higher `fail_under`, more mypy flags). The floor rejects only weaker ones | |
+| Build more than the Python package (launchers, shell scripts) | A `default.nix` in the folder that takes the built package, merged into `src/pkgs/default.nix`'s output | `focus-history-server-launch` [i3-scripts] |
+| Check something only Nix can (a launcher, a wrapper) | A `tests.nix` of `runCommand` checks, merged into the flake's `checks` | [i3-scripts] |
+
+**A package's own tasks.** Give the package a `Taskfile.yml` that sets `PACKAGE` itself and
+includes the shared tasks with `flatten: true`, so they keep their plain names beside the new ones.
+Then point the root include at it:
+
+```yaml
+# src/pkgs/<name>/Taskfile.yml
+version: '3'
+vars:
+  PACKAGE: <name>
+includes:
+  standard: {taskfile: ../python.Taskfile.yml, flatten: true}
+tasks:
+  mappings:
+    desc: Print the section and project mappings.
+    summary: |
+      Runs the CLI's sections and projects commands.
+
+      Usage:
+        task <name>:mappings
+    cmds:
+      - nix run {{.FLAKE}}#{{.PACKAGE}} -- sections
+      - nix run {{.FLAKE}}#{{.PACKAGE}} -- projects
+```
+
+```yaml
+# root Taskfile.yml: the taskfile line changes, and PACKAGE now comes from the package's file
+  <name>:
+    taskfile: src/pkgs/<name>/Taskfile.yml
+    dir: src/pkgs/<name>
+```
+
+- From the repo root, `task --list` shows `<name>:mappings` beside `<name>:check` and the other
+  shared tasks.
+- Inside the package folder, Task finds the package's own `Taskfile.yml` first, so the tasks run
+  without the namespace: `task mappings`, `task check`. Setting `PACKAGE` in that file is what
+  makes this work, and the root include needs no `vars`.
+- Use `{{.FLAKE}}` (the repo root, from the shared Taskfile) for the flake path, not
+  `{{.ROOT_DIR}}`, which is the package folder when Task starts there.
+- A package task with the same name as a shared one is an error ("Found multiple tasks"), so pick a
+  new name rather than overriding `check` or `build`.
+- New tasks follow the [Tasks](#tasks) rule.
+
 ### Working on a package
 
-From the package folder, `task <name>:<task>`:
+From anywhere in the repo, `task <name>:<task>`. Inside a package folder with its own
+`Taskfile.yml`, just `task <task>`:
 
 | Task | Does |
 |---|---|
