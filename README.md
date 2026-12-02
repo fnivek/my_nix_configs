@@ -10,7 +10,7 @@ This repo contains all of my configurations for all of the things I do.
 | `src/modules/` | Home-manager modules shared by every host |
 | `src/pkgs/` | Packages built from this repo, one folder each. `python-package.nix` is the Python standard |
 | `src/pkgs/i3-scripts/` | i3 helper scripts (workspace sets, focus history), see its README |
-| `src/devshells/kev-dev/` | Base dev shell for every machine, e.g. `nix develop github:fnivek/my_nix_configs#kev-dev`, see its README |
+| `src/devshells/` | Every dev shell (`kev-dev`, per package, devcontainers), built by `mkKevShell`, see its README |
 | `src/vm/` | Commands to run the assistant in a VM, e.g. `nix run github:fnivek/my_nix_configs#start-vm`, see its README |
 
 Adding work: follow [CONTRIBUTING.md](CONTRIBUTING.md) (package layout, the Python standard, tests,
@@ -36,8 +36,8 @@ pass (`.github/workflows/update.yml`). A run that fails leaves main as it was.
 ## TODO
 * [ ] Check that `targets.genericLinux.enable = true;` for homeManager configurations, does not break anything that isn't generic linux such as NixOS.
 * [ ] Make a script for one time setup
-* [ ] Setup dev shells and use nix develop --commmand for tasks and ci for locked versions of the tools
-* [ ] Setup dev shell templates for python, cpp, c, shell, nix, and other dev environments
+* [ ] Use nix develop --command for tasks and ci for locked versions of the tools
+* [x] Setup dev shell templates for python, cpp, c, shell, nix, and other dev environments
 * [x] Merge i3 scripts into this repo
 * [ ] Consider using std
 * [ ] Setup a ci/cd pipeline

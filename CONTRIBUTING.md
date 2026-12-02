@@ -242,6 +242,13 @@ ament's `ament_code_style.cfg`, checked with cpplint and cppcheck, built with `-
 -Wpedantic`. The `cpp` dev shell language provides these. Stricter is fine: clang-tidy through
 clangd, with the project's `.clang-tidy`. A project's own configuration files live in the project.
 
+## Dev shells
+
+Every dev shell is a `mkKevShell` (`src/devshells/README.md`). A new language is a file in
+`src/devshells/languages/`, a new kind of shell a file in `src/devshells/lib/`, and neither edits
+the mechanism. Shells generate only personal files (editor config, devcontainer.json). A project's
+standards (`pyproject.toml`, `.clang-format`) live in the project and the shell's tools read them.
+
 ## Tests
 
 - A bug fix starts with a test that reproduces the bug. It must fail on the code before the fix and

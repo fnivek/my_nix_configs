@@ -374,12 +374,12 @@ tasks:
   dev-zshell:
     desc: Drop into a zsh with all dev dependencies.
     summary: |
-      Opens zsh inside the devbox environment from devbox.json. Needs devbox installed.
+      Opens zsh inside this repo's dev shell (devShells.default, see src/devshells/README.md).
 
       Usage:
         task dev-zshell
     cmds:
-      - devbox run zsh
+      - nix develop --command zsh
     interactive: true
 
   hm-news:

@@ -109,10 +109,10 @@
           };
         };
 
-      # Kevin's base dev environment and its smoke test, for one system.
-      kevDev =
+      # The dev shell mechanism (mkKevShell and friends) and its shells, for one system.
+      devshells =
         shellSystem:
-        import ./src/devshells/kev-dev {
+        import ./src/devshells {
           pkgs = import nixpkgs-unstable { system = shellSystem; };
           pkgs-stable = import nixpkgs { system = shellSystem; };
         };
@@ -131,20 +131,41 @@
           ;
       };
 
-      # Kevin's base dev environment, e.g. `use flake github:fnivek/my_nix_configs#kev-dev`.
+      # Every dev shell is a mkKevShell (src/devshells/README.md), e.g.
+      # `use flake "$HOME/src/my_nix_configs#kev-dev"` in a project's .envrc.
       devShells =
         nixpkgs.lib.recursiveUpdate
-          (nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (shellSystem: {
-            kev-dev = (kevDev shellSystem).shell;
-          }))
+          (nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
+            shellSystem: (devshells shellSystem).shells
+          ))
           {
-            ${system} = {
-              vm = vm.shell;
-            }
-            # Every Python package's dev shell, from the Python standard (src/pkgs/python-package.nix).
-            // nixpkgs.lib.mapAttrs (_: package: package.devShell) (
-              nixpkgs.lib.filterAttrs (_: package: package ? devShell) localPackages
-            );
+            ${system} =
+              let
+                inherit (devshells system) mkKevShell;
+              in
+              {
+                vm = mkKevShell {
+                  name = "vm";
+                  languages = [
+                    "bash"
+                    "nix"
+                  ];
+                  inputsFrom = [ vm.shell ];
+                };
+              }
+              # Every Python package's shell: its environment from the Python standard
+              # (src/pkgs/python-package.nix), with the editor layer on top.
+              // nixpkgs.lib.mapAttrs (
+                name: package:
+                mkKevShell {
+                  inherit name;
+                  languages = [
+                    "python"
+                    "toml"
+                  ];
+                  inputsFrom = [ package.devShell ];
+                }
+              ) (nixpkgs.lib.filterAttrs (_: package: package ? devShell) localPackages);
           };
 
       nixosConfigurations = builtins.listToAttrs (
@@ -169,8 +190,8 @@
         (inputs.self.packages.${system} or { })
         // (inputs.self.devShells.${system} or { })
         // import ./src/pkgs/i3-scripts/tests.nix { inherit pkgs; }
+        // (devshells system).checks
         // {
-          kev-dev-tools = (kevDev system).check;
           # A failed gh-todoist-sync run must start the desktop notification unit.
           gh-todoist-sync-units =
             let
