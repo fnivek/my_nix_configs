@@ -83,6 +83,13 @@ sudo chsh -s "$zp" "$USER"
 * [Install Docker](https://docs.docker.com/engine/install/ubuntu/)
   * Docker requires root privleges and home-manager doesn't have that.
 * If it has an Nvidia gpu [Install nvidia container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+* On the MSS01 hosts, install the Saleae Logic 2 udev rules so it can reach the analyzer over USB
+  (root again). Repeat after a Logic 2 update changes the rules.
+```bash
+rules=$(dirname "$(which saleae-logic-2)")/../etc/udev/rules.d/99-SaleaeLogic.rules
+sudo install -m644 "$rules" /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
 
 ## Potential future issues
 
