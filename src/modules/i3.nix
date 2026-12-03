@@ -111,6 +111,12 @@ in
   # This ensures that any configuration files that home-manager manages get generated.
   home.packages = builtins.attrValues pkg_tools.user_pkgs;
 
+  # dmenu_run rebuilds its program list only when a PATH directory is newer than its cache, and
+  # /nix/store paths are dated 1970, so it never would. Drop the cache on every switch instead.
+  home.activation.clearDmenuCache = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    run rm -f "${config.xdg.cacheHome}/dmenu_run"
+  '';
+
   services = {
     xidlehook = {
       enable = true;
