@@ -116,7 +116,9 @@
         font-awesome
         nerd-fonts.ubuntu
       ]
-      ++ lib.optional config.hostSettings.isPersonal pkgs.steam;
+      ++ lib.optional config.hostSettings.isPersonal pkgs.steam
+      # Saleae Logic 2, from unstable for the newer release. Its udev rules need root: README.md.
+      ++ lib.optional (!config.hostSettings.isPersonal) pkgs-unstable.saleae-logic-2;
   };
 
   fonts.fontconfig.enable = true;
