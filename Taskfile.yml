@@ -10,6 +10,10 @@ includes:
     taskfile: src/pkgs/python.Taskfile.yml
     dir: src/pkgs/i3-scripts
     vars: {PACKAGE: i3-scripts}
+  lockscreen-power-keys:
+    taskfile: src/pkgs/python.Taskfile.yml
+    dir: src/pkgs/lockscreen-power-keys
+    vars: {PACKAGE: lockscreen-power-keys}
 
 tasks:
   default:
