@@ -120,6 +120,10 @@
       vm = import ./src/vm { pkgs = pkgs-unstable; };
     in
     {
+      # Slow tests that boot NixOS VMs (need KVM). Kept out of `checks`, so `nix flake check` stays
+      # quick: `task test-vm` and the test-vm CI job run them. Add a test as an attribute here.
+      legacyPackages.${system}.vmTests = { };
+
       packages.${system} = localPackages // {
         # Run the assistant in a VM: `nix run github:fnivek/my_nix_configs#start-vm`.
         inherit (vm)
