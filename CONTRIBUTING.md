@@ -257,6 +257,8 @@ standards (`pyproject.toml`, `.clang-format`) live in the project and the shell'
 - Tests that need a real environment (a display, i3) are shell scripts in the package's `tests/`,
   run by a task (`task test-i3`) and a CI job. They must not touch the session that runs them.
 - Nix-level checks (a launcher, a shell) go in the flake's `checks`.
+- Tests that boot a NixOS VM go in the flake's `legacyPackages.<system>.vmTests`, not `checks`, so
+  `task check` stays quick. `task test-vm` and the test-vm CI job run them. They need KVM.
 
 ## Tasks
 
@@ -280,4 +282,4 @@ the Layout table of the root README.
   package from one standard`. The body says what changed and why.
 - Merge `main` into a PR branch before review, so it is tested against what it will land on.
 - PRs merge with a merge commit, never a squash, so imported history and stacked PRs stay intact.
-- CI must pass: lint, check, test-i3 and every host build.
+- CI must pass: lint, check, test-i3, test-vm and every host build.
