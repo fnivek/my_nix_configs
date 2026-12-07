@@ -52,6 +52,10 @@ lockscreen-power-keys [--locker NAME]... [--seat seat0] [--timeout 5]
 
 ## Development
 
-`task lockscreen-power-keys:check` runs lint, types and the unit tests. The NixOS VM test
-(`nix build .#checks.x86_64-linux.lockscreen-power-keys-vm`) locks a real X session with i3lock
-and presses the keys through QEMU's keyboard.
+`task lockscreen-power-keys:check` runs lint, types and the unit tests in seconds. They are also
+part of the package build, so `task check` and CI run them.
+
+The NixOS VM test (`src/pkgs/lockscreen-power-keys/tests.nix`) boots a VM, locks a real X session
+with i3lock and presses the keys through QEMU's keyboard: suspend and power off for real, reboot
+through logind's polkit check. It takes minutes and needs KVM, so it runs apart from the quick
+checks: `task test-vm` locally, and the test-vm CI job.
