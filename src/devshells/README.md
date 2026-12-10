@@ -13,7 +13,10 @@ way. Adapted from the work repo's project-specific shells.
 
 ## Using a shell
 
-`.envrc` in the project, pointing at your local checkout, so the shell matches the system you
+`kev-dev create` in the project does all of this: it adds the project's shell to `shells/`
+(languages detected from its files) and writes `.envrc`. See `src/pkgs/kev-dev/README.md`.
+
+By hand: `.envrc` in the project, pointing at your local checkout, so the shell matches the system you
 switched to:
 
 ```bash
