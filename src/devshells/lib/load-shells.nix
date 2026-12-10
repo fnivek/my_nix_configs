@@ -1,6 +1,9 @@
 # Loads a folder of shells, one or two files per shell (src/devshells/README.md, "Adding a shell"):
 #
-#   <name>.toml          data: kind, languages, packages, env. `kev-dev` edits these.
+#   <name>.toml          data: kind, languages, packages, env, scripts. `kev-dev` edits these.
+#                        For a container kind (devcontainer, ros2, moveit-pro), packages are
+#                        tools inside the container (nixTools) and env its containerEnv; scripts
+#                        are for the kev kind only.
 #   <name>.toml + .nix   the data, plus the .nix's extra arguments for the kind's builder
 #                        (`{ pkgs, ... }: { helix.config.editor.rulers = [ 120 ]; }`). The .nix wins.
 #   <name>.nix           a shell written by hand: `{ pkgs, mkKevShell, ... }: mkKevShell { ... }`.
@@ -59,18 +62,25 @@ let
         else
           data;
       extra = if has "${name}.nix" then import (dir + "/${name}.nix") scope else { };
+      packages = map (package name) (checked.packages or [ ]);
+      env = checked.env or { };
+      rest = removeAttrs checked [
+        "kind"
+        "packages"
+        "env"
+        "description"
+      ];
       args =
-        removeAttrs checked [
-          "kind"
-          "packages"
-          "env"
-          "description"
-        ]
-        // (checked.env or { })
-        // {
-          inherit name;
-          packages = map (package name) (checked.packages or [ ]);
-        };
+        if kind == "kev" then
+          rest // env // { inherit name packages; }
+        else if checked ? scripts then
+          throw "shell ${name}: scripts are for the kev kind only, not ${kind}"
+        else
+          lib.recursiveUpdate rest {
+            inherit name;
+            nixTools = packages;
+            devcontainer.containerEnv = env;
+          };
     in
     builder (lib.recursiveUpdate args extra);
 in
