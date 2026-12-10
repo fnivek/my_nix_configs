@@ -67,6 +67,10 @@ description = "The robot arm"     # optional, for people
 
 [env]                             # environment variables in the shell
 ROS_DOMAIN_ID = "7"
+
+[scripts]                         # project commands, run from the project root
+refresh = "kevdev-refresh && docker build --no-cache . && make clean && make"
+test = { exec = "task test", description = "Run the tests" }
 ```
 
 ```nix
@@ -98,7 +102,19 @@ Every Python package gets one on its own (see CONTRIBUTING.md).
 
 `mkKevShell` arguments, all optional except `name`: `languages`, `packages`, `inputsFrom`,
 `helix`, `files` (more generated files, `{ path; format = "toml" | "json"; data; }`),
-`gitExcludes`, `shellHook`, and anything else `mkShell` takes.
+`gitExcludes`, `shellHook`, `scripts`, and anything else `mkShell` takes.
+
+## Project commands
+
+`scripts` (the `[scripts]` table, or the `scripts` argument) gives a project its own commands
+without committing anything to it, for what would be a Taskfile task if the repo were yours. Each
+is a command on PATH in the shell that:
+
+- runs from the project root (where the shell was entered, `$KEV_DEV_ROOT`), wherever you call it,
+- runs with `set -euo pipefail`, so `refresh` stops at the first failing step,
+- is listed with its description (or its command) when the shell loads.
+
+A shell without scripts is unchanged.
 
 ## Adding a language
 
@@ -214,7 +230,8 @@ then the image, no exceptions).
 
 `nix flake check` runs `tests.nix`: the shells folder loader on `test-shells/` (a TOML shell, a
 TOML shell with its `.nix`, a hand-written shell, and a typo'd key, unknown kind or package
-refused), entering a shell in a repo subfolder writes the merged files
+refused), a shell's scripts (run from the root, stop at a failure, listed on entry), entering a
+shell in a repo subfolder writes the merged files
 and excludes exactly those paths once, a devcontainer json carries the image and the languages'
 extensions and no store paths, an unknown language is an error, a MoveIt Pro shell's json and C++
 formatter are what MoveIt Pro expects, kev-dev's main tools start, and kev-dev's `hx` loads the
