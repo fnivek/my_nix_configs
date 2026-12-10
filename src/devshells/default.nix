@@ -7,7 +7,7 @@
 #
 # Extend without editing the mechanism: a new language is a new file in languages/ (found on its
 # own), a new kind of shell is a new file in lib/ built on mkKevShell or mkDevcontainerShell, and a
-# new shell is one entry in shells.nix (or in flake.nix, for a shell around a package or tool).
+# new shell is a file in shells/ (or an entry in flake.nix, for a shell around a package or tool).
 #
 # pkgs is nixpkgs-unstable. pkgs-stable is the release nixpkgs, for tools unstable fails to build.
 { pkgs, pkgs-stable }:
@@ -86,14 +86,31 @@ let
       vscodeExtensionsFor
       ;
   };
-  shells = import ./shells.nix {
-    inherit
-      pkgs
-      mkKevShell
-      mkDevcontainerShell
-      languageModules
-      ;
+  # Builders by kind: the `kind` of a shell's TOML file.
+  kinds = {
+    kev = mkKevShell;
+    devcontainer = mkDevcontainerShell;
+    ros2 = mkRos2Shell;
+    moveit-pro = mkMoveItProShell;
   };
+  # Loads a folder of shells, one file or two per shell (lib/load-shells.nix).
+  loadShells = import ./lib/load-shells.nix {
+    inherit pkgs lib kinds;
+    scope = {
+      inherit
+        pkgs
+        lib
+        mkKevShell
+        mkDevcontainerShell
+        mkRos2Shell
+        mkMoveItProShell
+        languageModules
+        ;
+    };
+  };
+  # The general shells. Shells around one package or tool (a Python package, the VM) are made in
+  # flake.nix, from the same mkKevShell.
+  shells = loadShells ./shells;
 in
 {
   inherit
@@ -103,6 +120,7 @@ in
     mkRos2Shell
     mkMoveItProShell
     languageModules
+    loadShells
     ;
   inherit shells;
   checks = import ./tests.nix {
@@ -111,6 +129,7 @@ in
       mkKevShell
       mkDevcontainerShell
       mkMoveItProShell
+      loadShells
       ;
     inherit (shells) kev-dev;
   };
