@@ -65,6 +65,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.update.outputs.branch }}
+          # Full history, so main's tip is a known ancestor. With the default depth of 1, git
+          # cannot tell the push is a fast-forward and refuses it ("fetch first").
+          fetch-depth: 0
       - name: fast-forward main
         run: git push origin HEAD:main
 
