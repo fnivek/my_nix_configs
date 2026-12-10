@@ -35,6 +35,13 @@ in
     # Same gh as programs.gh, so the CLI the tool calls is the one you log in with.
     inherit (pkgs) gh;
   };
+
+  # The kev-dev command: creates and edits per-project dev shells (src/devshells). Same git as the
+  # hosts. Not named kev-dev, which is the general dev shell's name: this package's own dev shell
+  # would take it (flake.nix refuses that).
+  kev-dev-cli = callPythonPackage ./kev-dev-cli/package.nix {
+    inherit (pkgs) git;
+  };
 }
 # Shape 2: the outputs built around i3-scripts that are not the Python package
 # (focus-history-server-launch, toggle-touchpad, toggle-displays).
