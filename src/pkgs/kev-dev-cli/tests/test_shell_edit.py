@@ -61,3 +61,16 @@ def test_lists_and_tables_keep_comments() -> None:
     assert shell_edit.unset_table(document, 'scripts', ['x']) == []
     assert shell_edit.unset_table(document, 'env', ['X', 'Y']) == ['X']
     assert shell_edit.dump(document) == '# keep me\nlanguages = ["python"]\npackages = ["b"]\n'
+
+
+def test_ordered_lists() -> None:
+    """An ordered list keeps the order given and drops its key when emptied, a sorted one sorts."""
+    document = tomlkit.parse('packages = []\n')
+    assert shell_edit.add_list(document, 'hooks', ['b', 'a', 'b'], ordered=True) == ['b', 'a']
+    assert shell_edit.add_list(document, 'packages', ['b', 'a']) == ['b', 'a']
+    assert document['hooks'] == ['b', 'a']
+    assert document['packages'] == ['a', 'b']
+    assert shell_edit.remove_list(document, 'hooks', ['b', 'a'], ordered=True) == ['b', 'a']
+    assert 'hooks' not in document
+    assert shell_edit.remove_list(document, 'packages', ['a', 'b']) == ['a', 'b']
+    assert document['packages'] == []

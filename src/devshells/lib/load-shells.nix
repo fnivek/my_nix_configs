@@ -1,9 +1,11 @@
 # Loads a folder of shells, one or two files per shell (src/devshells/README.md, "Adding a shell"):
 #
-#   <name>.toml          data: kind, languages, packages, env, scripts. `kev-dev` edits these.
+#   <name>.toml          data: kind, languages, packages, env, scripts, hooks. `kev-dev` edits
+#                        these. hooks is a list of shell commands run in order each time the
+#                        shell loads, in the project root, after the command menu.
 #                        For a container kind (devcontainer, ros2, moveit-pro), packages are
 #                        tools inside the container (nixTools) and env its containerEnv; scripts
-#                        are for the kev kind only.
+#                        and hooks are for the kev kind only.
 #   <name>.toml + .nix   the data, plus the .nix's extra arguments for the kind's builder
 #                        (`{ pkgs, ... }: { helix.config.editor.rulers = [ 120 ]; }`). The .nix wins.
 #   <name>.nix           a shell written by hand: `{ pkgs, mkKevShell, ... }: mkKevShell { ... }`.
@@ -37,6 +39,7 @@ let
     "env"
     "description"
     "scripts"
+    "hooks"
   ];
 
   # A nixpkgs attribute path ("cmake", "python3Packages.numpy") to its package.
@@ -64,17 +67,27 @@ let
       extra = if has "${name}.nix" then import (dir + "/${name}.nix") scope else { };
       packages = map (package name) (checked.packages or [ ]);
       env = checked.env or { };
+      hooks = checked.hooks or [ ];
+      # Only a shell with hooks gets a shellHook, so a shell without any is unchanged.
+      hookArgs = lib.optionalAttrs (hooks != [ ]) {
+        shellHook =
+          if builtins.isList hooks && lib.all builtins.isString hooks then
+            lib.concatMapStrings (hook: hook + "\n") hooks
+          else
+            throw "shell ${name}: hooks must be a list of commands, e.g. hooks = [ \"make setup\" ]";
+      };
       rest = removeAttrs checked [
         "kind"
         "packages"
         "env"
         "description"
+        "hooks"
       ];
       args =
         if kind == "kev" then
-          rest // env // { inherit name packages; }
-        else if checked ? scripts then
-          throw "shell ${name}: scripts are for the kev kind only, not ${kind}"
+          rest // env // hookArgs // { inherit name packages; }
+        else if checked ? scripts || checked ? hooks then
+          throw "shell ${name}: scripts and hooks are for the kev kind only, not ${kind}"
         else
           lib.recursiveUpdate rest {
             inherit name;

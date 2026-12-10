@@ -67,6 +67,7 @@ kind = "kev"                      # kev (default), devcontainer, ros2 or moveit-
 languages = ["cpp", "python"]     # files in languages/
 packages = ["cmake", "python3Packages.numpy"]   # nixpkgs attribute paths
 description = "The robot arm"     # optional, for people
+hooks = ["make setup"]            # run in order each time the shell loads, in the root
 
 [env]                             # environment variables in the shell
 ROS_DOMAIN_ID = "7"
@@ -118,6 +119,15 @@ is a command on PATH in the shell that:
 - is listed with its description (or its command) when the shell loads.
 
 A shell without scripts is unchanged.
+
+## Hooks
+
+`hooks` (TOML only, the `kev` kind only) is a list of shell commands run in order each time the
+shell loads: on entering the project with direnv, and on each `kev-dev run`. They run in the
+shell itself, in the project root, after the command menu, so an `export` or a
+`source .venv/bin/activate` stays in effect. Keep them quick and safe to repeat. Their output
+goes to the terminal on entry and to stderr under `kev-dev run`. A `.nix` file's `shellHook`
+replaces them. A shell without hooks is unchanged.
 
 ## Adding a language
 
@@ -233,7 +243,8 @@ then the image, no exceptions).
 
 `nix flake check` runs `tests.nix`: the shells folder loader on `test-shells/` (a TOML shell, a
 TOML shell with its `.nix`, a hand-written shell, and a typo'd key, unknown kind or package
-refused), a shell's scripts (run from the root, stop at a failure, listed on entry), entering a
+refused), a shell's scripts (run from the root, stop at a failure, listed on entry), its hooks
+(run in order in the shell, refused when not a list or on a container kind), entering a
 shell in a repo subfolder writes the merged files
 and excludes exactly those paths once, a devcontainer json carries the image and the languages'
 extensions and no store paths, an unknown language is an error, a MoveIt Pro shell's json and C++

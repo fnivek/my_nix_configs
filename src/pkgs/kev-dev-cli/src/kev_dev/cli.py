@@ -567,8 +567,9 @@ NIX_TEMPLATE = """\
 """
 
 ADD_HELP = """\
-Add packages (PKG: nixpkgs attribute paths), languages, environment variables or project
-commands to the shell of the project around DIR (default: here), found from its .envrc.
+Add packages (PKG: nixpkgs attribute paths), languages, environment variables, project commands
+or hooks to the shell of the project around DIR (default: here), found from its .envrc. Hooks run
+in order each time the shell loads, in the project root.
 
 \b
 Examples:
@@ -576,16 +577,18 @@ Examples:
   kev-dev add -l rust -l toml
   kev-dev add -e ROS_DOMAIN_ID=7
   kev-dev add -s 'refresh=kevdev-refresh && make clean && make' --commit
+  kev-dev add -k 'source .venv/bin/activate'
 """
 
 REMOVE_HELP = """\
-Remove packages, languages, environment variables or project commands from the shell of the
-project around DIR (default: here).
+Remove packages, languages, environment variables, project commands or hooks from the shell of
+the project around DIR (default: here).
 
 \b
 Examples:
   kev-dev remove ripgrep
   kev-dev remove -l toml -e ROS_DOMAIN_ID -s refresh
+  kev-dev remove -k 'source .venv/bin/activate'
 """
 
 
@@ -722,6 +725,14 @@ def edit_options(command: Callable[..., Any]) -> Callable[..., Any]:
 @click.option(
     '-s', '--script', 'scripts', multiple=True, metavar='NAME=COMMAND', help='A command.'
 )
+@click.option(
+    '-k',
+    '--hook',
+    'hooks',
+    multiple=True,
+    metavar='COMMAND',
+    help='A command run each time the shell loads, after the others.',
+)
 @edit_options
 def add(  # noqa: PLR0913 (one parameter per option)
     packages: tuple[str, ...],
@@ -730,6 +741,7 @@ def add(  # noqa: PLR0913 (one parameter per option)
     scripts: tuple[str, ...],
     here: Path,
     *,
+    hooks: tuple[str, ...],
     commit: bool,
     yes: bool,
     profile: str | None,
@@ -752,6 +764,10 @@ def add(  # noqa: PLR0913 (one parameter per option)
             *shell_edit.add_list(document, 'languages', languages),
             *shell_edit.set_table(document, 'env', variables),
             *shell_edit.set_table(document, 'scripts', commands),
+            *(
+                f'hook {hook!r}'
+                for hook in shell_edit.add_list(document, 'hooks', hooks, ordered=True)
+            ),
         ]
 
     _change(found, here, change, verb='Added', commit=commit, yes=yes)
@@ -770,6 +786,7 @@ def add(  # noqa: PLR0913 (one parameter per option)
 )
 @click.option('-e', '--env', 'env', multiple=True, metavar='KEY', help='A variable.')
 @click.option('-s', '--script', 'scripts', multiple=True, metavar='NAME', help='A command.')
+@click.option('-k', '--hook', 'hooks', multiple=True, metavar='COMMAND', help='A hook.')
 @edit_options
 def remove(  # noqa: PLR0913 (one parameter per option)
     packages: tuple[str, ...],
@@ -778,6 +795,7 @@ def remove(  # noqa: PLR0913 (one parameter per option)
     scripts: tuple[str, ...],
     here: Path,
     *,
+    hooks: tuple[str, ...],
     commit: bool,
     yes: bool,
     profile: str | None,
@@ -793,6 +811,10 @@ def remove(  # noqa: PLR0913 (one parameter per option)
             *shell_edit.remove_list(document, 'languages', languages),
             *shell_edit.unset_table(document, 'env', env),
             *shell_edit.unset_table(document, 'scripts', scripts),
+            *(
+                f'hook {hook!r}'
+                for hook in shell_edit.remove_list(document, 'hooks', hooks, ordered=True)
+            ),
         ]
 
     _change(found, here, change, verb='Removed', commit=commit, yes=yes)
@@ -860,6 +882,11 @@ def _shell_rows(
         values = data.get(key)
         listed = ', '.join(map(str, values)) if isinstance(values, list) and values else '(none)'
         rows.append((title, listed))
+    label = 'Hooks'
+    hooks = data.get('hooks')
+    for hook in hooks if isinstance(hooks, list) else []:
+        rows.append((label, str(hook)))
+        label = ''
     for table, title in (('env', 'Env'), ('scripts', 'Commands')):
         values = data.get(table)
         label = title

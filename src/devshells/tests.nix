@@ -50,6 +50,7 @@ in
       builtins.attrNames loaded == [
         "data"
         "hand"
+        "hooked"
         "mixed"
         "scripted"
       ];
@@ -97,6 +98,20 @@ in
         } || fail "jq not a tool in the container"
         touch $out
       '';
+
+  # A shell's hooks run in order each time it loads, in the shell itself (an export stays), and
+  # are refused when not a list of commands or on a container kind.
+  devshell-hooks =
+    assert refused ./test-shells/bad-hooks-kind;
+    assert refused ./test-shells/bad-hooks-type;
+    pkgs.runCommand "devshell-hooks" { nativeBuildInputs = [ pkgs.git ]; } ''
+      fail() { echo "FAIL: $1"; exit 1; }
+      git init -q repo && cd repo
+      . ${hookFile loaded.hooked} > /dev/null
+      [ "$(cat hooks.txt)" = "$(printf 'one\ntwo')" ] || fail "hooks did not run in order: $(cat hooks.txt)"
+      [ "''${HOOKED:-}" = yes ] || fail "a hook's export did not stay in the shell"
+      touch $out
+    '';
 
   # A shell's scripts run from the project root wherever they are called, stop at the first failing
   # step, and are listed on entry with their descriptions.

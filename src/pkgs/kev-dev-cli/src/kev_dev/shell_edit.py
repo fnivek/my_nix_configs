@@ -14,8 +14,8 @@
 """
 Change a shell's TOML file in place, keeping its comments and layout (tomlkit).
 
-Lists (languages, packages) stay sorted and without repeats. Tables (env, scripts) are created
-when first needed and dropped when emptied.
+Lists (languages, packages) stay sorted and without repeats. hooks keeps its order, since the
+hooks run in turn. Tables (env, scripts) are created when first needed and dropped when emptied.
 """
 
 from __future__ import annotations
@@ -53,41 +53,50 @@ def dump(document: TOMLDocument) -> str:
     return tomlkit.dumps(document)
 
 
-def _array(values: Iterable[str]) -> items.Array:
+def _array(values: Iterable[str], *, ordered: bool = False) -> items.Array:
     array = tomlkit.array()
-    array.extend(sorted(set(values)))
+    array.extend(list(dict.fromkeys(values)) if ordered else sorted(set(values)))
     return array
 
 
-def add_list(document: TOMLDocument, key: str, values: Iterable[str]) -> list[str]:
+def add_list(
+    document: TOMLDocument, key: str, values: Iterable[str], *, ordered: bool = False
+) -> list[str]:
     """
-    Add values to a list (languages, packages).
+    Add values to a list (languages, packages, hooks).
 
     :param document: the shell file
     :param key: the list's key
     :param values: what to add
+    :param ordered: keep the order, adding at the end, rather than sort
     :return: the values that were not there yet
     """
     current = [str(value) for value in document.get(key, [])]
     new = [value for value in dict.fromkeys(values) if value not in current]
     if new:
-        document[key] = _array([*current, *new])
+        document[key] = _array([*current, *new], ordered=ordered)
     return new
 
 
-def remove_list(document: TOMLDocument, key: str, values: Iterable[str]) -> list[str]:
+def remove_list(
+    document: TOMLDocument, key: str, values: Iterable[str], *, ordered: bool = False
+) -> list[str]:
     """
     Remove values from a list.
 
     :param document: the shell file
     :param key: the list's key
     :param values: what to remove
+    :param ordered: keep the order of the rest rather than sort, and drop the key when emptied
     :return: the values that were there
     """
     current = [str(value) for value in document.get(key, [])]
     gone = [value for value in dict.fromkeys(values) if value in current]
-    if gone:
-        document[key] = _array(value for value in current if value not in gone)
+    rest = [value for value in current if value not in gone]
+    if gone and ordered and not rest:
+        del document[key]
+    elif gone:
+        document[key] = _array(rest, ordered=ordered)
     return gone
 
 
