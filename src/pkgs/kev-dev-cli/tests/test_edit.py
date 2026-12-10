@@ -230,7 +230,7 @@ def test_edit_nix_creates_the_extra_file(
     result = run(runner, 'edit', '--nix', '-C', str(made))
     assert result.exit_code == 0, result.output
     text = (home.configs / 'src/devshells/shells/arm.nix').read_text()
-    assert text.startswith("# Extra arguments for the shell's builder.")
+    assert text.startswith("# Extra arguments for the shell's builder, beside its .toml.")
 
 
 def test_edit_hand_written_and_missing(
