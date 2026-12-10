@@ -88,14 +88,17 @@ class Home:
 
     def snapshot(self) -> dict[str, bytes]:
         """
-        Read every file under the home folder, outside .git.
+        Read every file under the home folder, outside .git and kev-dev's saved checkouts.
+
+        Any command that looks the repos up may save them, refused or not.
 
         :return: content by relative path
         """
+        state = self.path / '.local' / 'state'
         return {
             str(path.relative_to(self.path)): path.read_bytes()
             for path in sorted(self.path.rglob('*'))
-            if path.is_file() and '.git' not in path.parts
+            if path.is_file() and '.git' not in path.parts and state not in path.parents
         }
 
 
@@ -122,6 +125,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Home:
     )
     monkeypatch.setenv('HOME', str(root))
     monkeypatch.setenv('XDG_CONFIG_HOME', str(root / '.config'))
+    monkeypatch.setenv('XDG_STATE_HOME', str(root / '.local' / 'state'))
     for name in ('KEV_DEV_CONFIGS', 'KEV_DEV_PROJECT_SPECIFIC'):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(tools, 'flake_shells', fake_flake_shells)

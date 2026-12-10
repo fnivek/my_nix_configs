@@ -257,11 +257,23 @@ def test_where_with_profile_file(home: Home, runner: CliRunner) -> None:
     config.write_text('profile = "work"\n')
     result = runner.invoke(main, ['where'])
     assert result.exit_code == 0, result.output
+    saved = 'found under ~, saved in ~/.local/state/kev-dev/repos.toml'
     assert result.output.splitlines() == [
         'Profile:     work',
-        'Configs:     ~/src/my_nix_configs',
-        'Shells:      ~/work/kev_dev_project_specific/shells',
+        f'Configs:     ~/src/my_nix_configs ({saved})',
+        f'Shells:      ~/work/kev_dev_project_specific/shells ({saved})',
     ]
+
+
+def test_where_forget(home: Home, runner: CliRunner) -> None:
+    """--forget clears the saved checkouts, and the next lookup searches and saves again."""
+    first = runner.invoke(main, ['where', '--forget'])
+    assert first.output.splitlines()[0] == 'Nothing saved.'
+    assert 'found under ~, saved in' in first.output
+    again = runner.invoke(main, ['where', '--forget'])
+    assert again.output.splitlines()[0] == 'Forgot ~/.local/state/kev-dev/repos.toml.'
+    given = runner.invoke(main, ['where', '--configs', str(home.configs)])
+    assert '~/src/my_nix_configs (given)' in given.output
 
 
 @pytest.mark.usefixtures('home')
