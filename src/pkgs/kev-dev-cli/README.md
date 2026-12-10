@@ -64,5 +64,6 @@ between the two is in `src/kev_dev/profiles.py`.
 
 ## Development
 
-`task kev-dev:check` runs lint, types and the tests. The tests use real git on temporary repos in
+`task kev-dev-cli:check` runs lint, types and the tests. The package (and its folder) is
+`kev-dev-cli`, the command `kev-dev`: the name `kev-dev` belongs to the general dev shell. The tests use real git on temporary repos in
 a fake home folder. Only nix is faked, as it cannot run in the build sandbox.
