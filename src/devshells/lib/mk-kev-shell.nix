@@ -27,6 +27,10 @@ args@{
   packages ? [ ],
   inputsFrom ? [ ],
   shellHook ? "",
+  # Project commands, by name: a shell command, or { exec; description; }. Each becomes a command
+  # on PATH that runs from the project root (where the shell was entered) with `set -euo pipefail`,
+  # and the shell lists them on entry: e.g. refresh = "task clean && task build".
+  scripts ? { },
   # Anything else goes to mkShell (env vars, ...).
   ...
 }:
@@ -41,6 +45,27 @@ let
   helixConfig = merge.mergeAllHelix (
     [ helixDefaults ] ++ map (module: module.helix or { }) modules ++ [ helix ]
   );
+  scriptOf = script: if builtins.isString script then { exec = script; } else script;
+  scriptPackages = lib.mapAttrsToList (
+    command: script:
+    pkgs.writeShellScriptBin command ''
+      set -euo pipefail
+      cd "''${KEV_DEV_ROOT:?enter the ${name} shell first}"
+      ${(scriptOf script).exec}
+    ''
+  ) scripts;
+  # Set only when there are scripts, so a shell without any is unchanged.
+  scriptsHook = lib.optionalString (scripts != { }) ''
+    export KEV_DEV_ROOT="$PWD"
+    printf 'Commands:\n'
+    ${lib.concatStrings (
+      lib.mapAttrsToList (command: script: ''
+        printf '  %-16s %s\n' ${lib.escapeShellArg command} ${
+          lib.escapeShellArg ((scriptOf script).description or (scriptOf script).exec)
+        }
+      '') scripts
+    )}
+  '';
   hook = generatedFiles {
     files = [
       {
@@ -69,6 +94,7 @@ pkgs.mkShell (
     "files"
     "gitExcludes"
     "passthru"
+    "scripts"
   ]
   // {
     inherit name inputsFrom;
@@ -77,10 +103,16 @@ pkgs.mkShell (
     ]
     ++ base.packages
     ++ lib.concatMap (module: module.packages or [ ]) modules
-    ++ packages;
-    shellHook = base.shellHook + hook + shellHook;
+    ++ packages
+    ++ scriptPackages;
+    shellHook = base.shellHook + hook + scriptsHook + shellHook;
     passthru = {
-      inherit helixConfig helixPackage;
+      inherit
+        helixConfig
+        helixPackage
+        scripts
+        scriptPackages
+        ;
       # For devcontainer.json: the VS Code extensions of the chosen languages.
       vscodeExtensions = vscodeExtensionsFor languages;
     }
