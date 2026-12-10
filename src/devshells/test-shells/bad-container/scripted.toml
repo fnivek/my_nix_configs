@@ -1,0 +1,6 @@
+kind = "devcontainer"
+image = "x"
+prefix = "x"
+
+[scripts]
+hi = "echo"

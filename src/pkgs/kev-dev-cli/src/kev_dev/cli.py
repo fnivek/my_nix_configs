@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import functools
+import os
 from pathlib import Path
 import shutil
 from typing import Any, TYPE_CHECKING
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
     from tomlkit.toml_document import TOMLDocument
 
 CONTEXT = {'help_option_names': ['-h', '--help'], 'max_content_width': 99}
+# Kinds of shell (src/devshells/lib/load-shells.nix): a host shell, or Helix in a team container.
+KINDS = ('kev', 'devcontainer', 'ros2', 'moveit-pro')
 # How many uncommitted changes to show before "and N more".
 SHOWN_CHANGES = 10
 
@@ -259,6 +262,18 @@ def main() -> None:
     shell_complete=complete_shells,
     help='Use this existing shell instead of creating one.',
 )
+@click.option(
+    '--kind',
+    type=click.Choice(KINDS),
+    default='kev',
+    show_default=True,
+    help='A host shell (kev), or Helix in a team container: devcontainer, ros2, moveit-pro.',
+)
+@click.option('--image', help='The container image (devcontainer, ros2, moveit-pro).')
+@click.option('--prefix', help='Command prefix, <prefix>-up ... (devcontainer). [default: name]')
+@click.option(
+    '--username', help='USERNAME the image was built with (moveit-pro). [default: $USER]'
+)
 @click.option('--commit', is_flag=True, help='Commit the new shell file in the shells repo.')
 @click.option('--no-git', is_flag=True, help='Leave a DIR that is not a git repo as it is.')
 @click.option('-f', '--force', is_flag=True, help='Replace an existing .envrc.')
@@ -267,11 +282,15 @@ def main() -> None:
 @repo_options
 def create(  # noqa: PLR0913 (one parameter per option)
     directory: Path,
+    *,
     name: str | None,
     languages: tuple[str, ...],
     packages: tuple[str, ...],
     shell: str | None,
-    *,
+    kind: str,
+    image: str | None,
+    prefix: str | None,
+    username: str | None,
     no_detect: bool,
     commit: bool,
     no_git: bool,
@@ -283,7 +302,7 @@ def create(  # noqa: PLR0913 (one parameter per option)
     shells_repo: Path | None,
 ) -> None:
     """Create DIR's shell (the help is CREATE_HELP)."""
-    if shell and (name or languages or packages or no_detect or commit):
+    if shell and (name or languages or packages or no_detect or commit or image or kind != 'kev'):
         message = (
             '--shell uses an existing shell, so --name, --lang, --pkg and --commit do not apply'
         )
@@ -301,6 +320,7 @@ def create(  # noqa: PLR0913 (one parameter per option)
         chosen = shell
     else:
         chosen = naming.check(name or naming.default_name(target))
+        kind_settings = _kind_settings(kind, chosen, image, prefix, username)
         chosen_languages = _languages(found, target, languages, no_detect=no_detect)
         _refuse_taken(found, chosen)
         _confirm_clean({found.shells_repo, found.configs}, yes=yes, adding=True)
@@ -311,11 +331,51 @@ def create(  # noqa: PLR0913 (one parameter per option)
         tools.git_init(target)
         click.echo(f'Made {tilde(target)} a git repo.')
     if not shell:
-        _add_shell(found, chosen, target, chosen_languages, packages, commit=commit)
+        _add_shell(
+            found, chosen, target, chosen_languages, packages, kind=kind_settings, commit=commit
+        )
 
     envrc_file.write_text(envrc.render(flake, chosen, Path.home(), args))
     click.echo(f'Wrote {tilde(envrc_file)} (shell {chosen}, from {tilde(flake)})')
     _allow(target, skip=no_allow)
+
+
+def _kind_settings(
+    kind: str, name: str, image: str | None, prefix: str | None, username: str | None
+) -> dict[str, str]:
+    """
+    Check a kind's options and return what its shell file holds for them.
+
+    :param kind: --kind
+    :param name: the shell's name, the default prefix
+    :param image: --image
+    :param prefix: --prefix
+    :param username: --username
+    :return: the kind and its settings, empty for kev
+    :raises click.UsageError: an option is missing for the kind, or does not apply to it
+    """
+    allowed = {
+        'kev': set(),
+        'devcontainer': {'image', 'prefix'},
+        'ros2': {'image'},
+        'moveit-pro': {'image', 'username'},
+    }[kind]
+    given = {'image': image, 'prefix': prefix, 'username': username}
+    extra = [f'--{option}' for option, value in given.items() if value and option not in allowed]
+    if extra:
+        message = f'{", ".join(extra)} does not apply to --kind {kind}'
+        raise click.UsageError(message)
+    if kind == 'kev':
+        return {}
+    if not image:
+        message = f'--kind {kind} needs --image'
+        raise click.UsageError(message)
+    result = {'kind': kind, 'image': image}
+    if kind == 'devcontainer':
+        result['prefix'] = prefix or name
+    if kind == 'moveit-pro':
+        result['username'] = username or os.environ.get('USER', 'user')
+    return result
 
 
 def _existing(found: Setup, shell: str) -> tuple[Path, list[str]]:
@@ -390,6 +450,7 @@ def _add_shell(  # noqa: PLR0913 (the new shell's parts)
     languages: Sequence[str],
     packages: Sequence[str],
     *,
+    kind: dict[str, str],
     commit: bool,
 ) -> None:
     """
@@ -400,10 +461,11 @@ def _add_shell(  # noqa: PLR0913 (the new shell's parts)
     :param target: the project folder
     :param languages: its languages
     :param packages: its packages
+    :param kind: its kind and the kind's settings, empty for kev
     :param commit: --commit
     """
     path = found.shells_dir / f'{name}.toml'
-    shell_file.create(path, shell_file.render(name, tilde(target), languages, packages))
+    shell_file.create(path, shell_file.render(name, tilde(target), languages, packages, kind))
     # A git flake (as .envrc uses it) sees only files git knows.
     tools.stage(found.shells_repo, path)
     try:
