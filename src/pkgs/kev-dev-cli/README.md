@@ -14,6 +14,7 @@ kev-dev create --commit                 # also commit the new shell file
 kev-dev create --shell kev-dev          # use an existing shell (kev-dev: every language)
 kev-dev add ripgrep -l rust             # add packages and languages to this project's shell
 kev-dev add -s 'refresh=task clean build' -e MODE=dev   # a project command, a variable
+kev-dev add -k 'source .venv/bin/activate'             # a hook, run each time it loads
 kev-dev remove ripgrep -e MODE          # take them out again
 kev-dev search ripgrep                  # find a package's name for add and --pkg
 kev-dev run refresh                     # a project command, without direnv
