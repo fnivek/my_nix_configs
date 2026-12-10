@@ -1,0 +1,9 @@
+languages = []
+
+[scripts]
+hello = "echo hi > hello.txt"
+broken = "false; touch never-made"
+
+[scripts.where]
+exec = "pwd > where.txt"
+description = "Write the project root"
