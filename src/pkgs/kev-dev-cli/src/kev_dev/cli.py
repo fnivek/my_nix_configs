@@ -241,6 +241,7 @@ def main() -> None:
     'languages',
     multiple=True,
     metavar='LANG',
+    shell_complete=complete_languages,
     help='A language. Repeat for more. Given, it replaces detection.',
 )
 @click.option('--no-detect', is_flag=True, help='Do not detect languages from the files.')

@@ -19,6 +19,7 @@ import json
 from typing import TYPE_CHECKING
 
 import click
+from click.shell_completion import BashComplete
 from kev_dev import status, tools
 from kev_dev.cli import complete_languages, complete_shells, main
 import pytest
@@ -213,3 +214,21 @@ def test_completion_without_repos(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.delenv('KEV_DEV_CONFIGS', raising=False)
     assert complete_languages(click.Context(main), click.Option(['-l']), '') == []
+
+
+@pytest.mark.usefixtures('home')
+@pytest.mark.parametrize(
+    ('args', 'incomplete', 'expected'),
+    [
+        (['create', '-l'], 'p', ['python']),
+        (['add', '-l'], 'r', ['rust']),
+        (['remove', '--lang'], 'n', ['nix']),
+        (['create', '--shell'], 'kev', ['kev-dev']),
+    ],
+)
+def test_completion_through_the_commands(
+    args: list[str], incomplete: str, expected: list[str]
+) -> None:
+    """Completion of -l and --shell works on each command, as a shell would ask for it."""
+    complete = BashComplete(main, {}, 'kev-dev', '_KEV_DEV_COMPLETE')
+    assert [item.value for item in complete.get_completions(args, incomplete)] == expected
