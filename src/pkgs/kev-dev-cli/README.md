@@ -26,7 +26,8 @@ kev-dev delete old-robot                # delete a shell by name, touching no pr
 kev-dev info                            # what this project's shell is and is built from
 kev-dev doctor                          # check nix, direnv and the repos, with fixes
 kev-dev shells                          # the shells and languages there are
-kev-dev where                           # the profile and repos this machine uses
+kev-dev where                           # the profile and repos this machine uses, and how found
+kev-dev where --forget                  # search for the repos again next time
 ```
 
 `kev-dev <command> --help` lists every option. Tab completion (bash, zsh, fish) comes with the
@@ -114,10 +115,14 @@ The checkouts are in different places on different machines, so each is found, n
 
 | Repo | Given by | Else |
 |---|---|---|
-| my_nix_configs | `--configs PATH` | `$KEV_DEV_CONFIGS`, else a search of `~` (3 levels) for `flake.nix` with `src/devshells/lib/load-shells.nix` |
-| kev_dev_project_specific (work) | `--shells-repo PATH` | `$KEV_DEV_PROJECT_SPECIFIC`, else a search of `~` for `flake.nix` with `shells/` |
+| my_nix_configs | `--configs PATH` | `$KEV_DEV_CONFIGS`, else the saved checkout, else a search of `~` (3 levels) for `flake.nix` with `src/devshells/lib/load-shells.nix` |
+| kev_dev_project_specific (work) | `--shells-repo PATH` | `$KEV_DEV_PROJECT_SPECIFIC`, else the saved checkout, else a search of `~` for `flake.nix` with `shells/` |
 
-Two checkouts found is an error that lists them: set the variable to pick one.
+A checkout the search finds is saved in `~/.local/state/kev-dev/repos.toml` (`$XDG_STATE_HOME`),
+so the search runs once per machine. A saved checkout is used while it is still the repo: one that
+moved is searched for again. `kev-dev where` says how each repo was found, and
+`kev-dev where --forget` clears the saved ones, after a second clone for instance. Two checkouts
+found by a search is an error that lists them: set the variable to pick one.
 
 ## Personal and work machines
 
