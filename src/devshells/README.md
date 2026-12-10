@@ -13,8 +13,11 @@ way. Adapted from the work repo's project-specific shells.
 
 ## Using a shell
 
-`.envrc` in the project, pointing at your local checkout, so the shell matches the system you
-switched to:
+`mk-kev-dev init` in the project does all of this (`--new <name> -l <language>` to add a shell
+first), finding this machine's checkout on its own. See `src/pkgs/mk-kev-dev/README.md`.
+
+By hand: `.envrc` in the project, pointing at your local checkout, so the shell matches the system
+you switched to:
 
 ```bash
 use flake "$HOME/src/my_nix_configs#kev-dev"

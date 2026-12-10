@@ -23,6 +23,7 @@
     ./direnv.nix
     ./terminator.nix
     ./assistant-vm.nix
+    ./mk-kev-dev.nix
     nix-colors.homeManagerModules.default
     pam-shim.homeModules.default
   ];
