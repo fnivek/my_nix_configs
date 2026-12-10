@@ -35,6 +35,11 @@ in
     # Same gh as programs.gh, so the CLI the tool calls is the one you log in with.
     inherit (pkgs) gh;
   };
+
+  # Sets up a project's dev shell (src/devshells). Same git and nixfmt as the hosts and `task lint`.
+  mk-kev-dev = callPythonPackage ./mk-kev-dev/package.nix {
+    inherit (pkgs) git nixfmt;
+  };
 }
 # Shape 2: the outputs built around i3-scripts that are not the Python package
 # (focus-history-server-launch, toggle-touchpad, toggle-displays).

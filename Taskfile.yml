@@ -10,6 +10,10 @@ includes:
     taskfile: src/pkgs/python.Taskfile.yml
     dir: src/pkgs/i3-scripts
     vars: {PACKAGE: i3-scripts}
+  mk-kev-dev:
+    taskfile: src/pkgs/python.Taskfile.yml
+    dir: src/pkgs/mk-kev-dev
+    vars: {PACKAGE: mk-kev-dev}
 
 tasks:
   default:
