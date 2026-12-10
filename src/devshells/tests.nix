@@ -31,6 +31,7 @@ let
 
   # The shells folder loader, on fixtures (test-shells/).
   loaded = loadShells ./test-shells/good;
+  containers = loadShells ./test-shells/containers;
   inputs = s: map (p: p.pname or p.name) (s.nativeBuildInputs ++ s.buildInputs);
   # tryEval sees that loading failed, not why: the messages are in lib/load-shells.nix.
   refused =
@@ -63,6 +64,39 @@ in
     assert refused ./test-shells/bad-kind;
     assert refused ./test-shells/bad-package;
     pkgs.runCommand "devshell-load-shells" { } "touch $out";
+
+  # Container kinds from TOML: packages become tools inside the container and env its
+  # containerEnv, each kind builds, and scripts are refused.
+  devshell-load-container-kinds =
+    assert
+      builtins.attrNames containers == [
+        "arm"
+        "box"
+        "robot"
+      ];
+    assert refused ./test-shells/bad-container;
+    pkgs.runCommand "devshell-load-container-kinds"
+      {
+        nativeBuildInputs = [
+          pkgs.git
+          pkgs.jq
+        ];
+        drvs = map (s: s.drvPath) (builtins.attrValues containers);
+      }
+      ''
+        fail() { echo "FAIL: $1"; exit 1; }
+        git init -q repo && cd repo
+        . ${hookFile containers.box} > /dev/null
+        json=.devcontainer/devcontainer.json
+        jq -e '.image == "debian:bookworm-slim"' $json >/dev/null || fail "image"
+        jq -e '.containerEnv.IN_CONTAINER == "yes"' $json >/dev/null || fail "env not in containerEnv"
+        grep -rq '${pkgs.jq}' ${
+          lib.concatMapStringsSep " " toString (
+            lib.filter (p: lib.hasPrefix "box" (p.name or "")) containers.box.nativeBuildInputs
+          )
+        } || fail "jq not a tool in the container"
+        touch $out
+      '';
 
   # A shell's scripts run from the project root wherever they are called, stop at the first failing
   # step, and are listed on entry with their descriptions.

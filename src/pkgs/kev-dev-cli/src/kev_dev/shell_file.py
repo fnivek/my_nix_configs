@@ -21,11 +21,17 @@ import click
 import tomlkit
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
 
-def render(name: str, project: str, languages: Sequence[str], packages: Sequence[str]) -> str:
+def render(
+    name: str,
+    project: str,
+    languages: Sequence[str],
+    packages: Sequence[str],
+    kind: Mapping[str, str] | None = None,
+) -> str:
     """
     Write a new shell's TOML.
 
@@ -33,6 +39,7 @@ def render(name: str, project: str, languages: Sequence[str], packages: Sequence
     :param project: the project folder, for the header comment
     :param languages: language module names
     :param packages: nixpkgs attribute paths
+    :param kind: the kind and its settings (kind, image, prefix, username), none for kev
     :return: the file's text
     """
     document = tomlkit.document()
@@ -40,6 +47,8 @@ def render(name: str, project: str, languages: Sequence[str], packages: Sequence
     document.add(
         tomlkit.comment('Edit with kev-dev add, remove and edit (src/devshells/README.md).')
     )
+    for key, value in (kind or {}).items():
+        document.add(key, value)
     document.add('languages', sorted(languages))
     document.add('packages', sorted(packages))
     return tomlkit.dumps(document)

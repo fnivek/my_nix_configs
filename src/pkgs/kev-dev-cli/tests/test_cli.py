@@ -68,7 +68,7 @@ def project(home: Home, name: str = 'robot', remote: str | None = None) -> Path:
     return root
 
 
-def shell_toml(home: Home, name: str) -> dict[str, list[str]]:
+def shell_toml(home: Home, name: str) -> dict[str, object]:
     """
     Read a shell file from the configs repo.
 
@@ -314,3 +314,60 @@ def test_help_has_examples(runner: CliRunner) -> None:
     create_help = runner.invoke(main, ['create', '-h']).output.splitlines()
     assert '    kev-dev create --name arm -l cpp -l python -p cmake --commit' in create_help
     assert not [line for line in top + create_help if '\\b' in line]
+
+
+@pytest.mark.parametrize(
+    ('args', 'expected'),
+    [
+        (
+            ['--kind', 'devcontainer', '--image', 'team:latest'],
+            {'kind': 'devcontainer', 'image': 'team:latest', 'prefix': 'robot'},
+        ),
+        (
+            ['--kind', 'devcontainer', '--image', 'team:latest', '--prefix', 'rb'],
+            {'kind': 'devcontainer', 'image': 'team:latest', 'prefix': 'rb'},
+        ),
+        (['--kind', 'ros2', '--image', 'ros:jazzy'], {'kind': 'ros2', 'image': 'ros:jazzy'}),
+        (
+            ['--kind', 'moveit-pro', '--image', 'mp:dev'],
+            {'kind': 'moveit-pro', 'image': 'mp:dev', 'username': 'kev'},
+        ),
+    ],
+)
+def test_kinds(
+    home: Home,
+    runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+    expected: dict[str, str],
+) -> None:
+    """A container kind's settings go at the top of the shell file, with their defaults."""
+    monkeypatch.setenv('USER', 'kev')
+    result = create(runner, str(project(home)), *args)
+    assert result.exit_code == 0, result.output
+    data = shell_toml(home, 'robot')
+    assert {key: data[key] for key in expected} == expected
+    path = home.configs / 'src/devshells/shells/robot.toml'
+    assert path.read_text().splitlines()[2].startswith('kind = ')
+
+
+@pytest.mark.parametrize(
+    ('args', 'message'),
+    [
+        (['--kind', 'devcontainer'], '--kind devcontainer needs --image'),
+        (['--image', 'x'], '--image does not apply to --kind kev'),
+        (
+            ['--kind', 'ros2', '--image', 'x', '--prefix', 'p'],
+            '--prefix does not apply to --kind ros2',
+        ),
+        (['--shell', 'kev-dev', '--kind', 'ros2'], '--shell uses an existing shell'),
+    ],
+)
+def test_kind_refused(home: Home, runner: CliRunner, args: list[str], message: str) -> None:
+    """A kind's missing or misplaced options are refused before anything is written."""
+    before = home.snapshot()
+    result = create(runner, str(home.path / 'p'), *args)
+    assert result.exit_code == 2
+    assert message in result.output
+    assert home.snapshot() == before
+    assert not (home.path / 'p').exists()
