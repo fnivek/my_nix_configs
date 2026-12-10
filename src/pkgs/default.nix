@@ -36,8 +36,10 @@ in
     inherit (pkgs) gh;
   };
 
-  # Creates and edits per-project dev shells (src/devshells). Same git as the hosts.
-  kev-dev = callPythonPackage ./kev-dev/package.nix {
+  # The kev-dev command: creates and edits per-project dev shells (src/devshells). Same git as the
+  # hosts. Not named kev-dev, which is the general dev shell's name: this package's own dev shell
+  # would take it (flake.nix refuses that).
+  kev-dev-cli = callPythonPackage ./kev-dev-cli/package.nix {
     inherit (pkgs) git;
   };
 }
