@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Command line: kev-dev create, shells and where."""
+"""Command line: kev-dev create, add, remove, edit, shells and where."""
 
 from __future__ import annotations
 
@@ -21,14 +21,15 @@ import shutil
 from typing import Any, TYPE_CHECKING
 
 import click
-from kev_dev import detect, envrc, naming, settings, shell_file, tools
+from kev_dev import detect, envrc, naming, project, settings, shell_edit, shell_file, tools
 from kev_dev.locate import find_repo
-from kev_dev.profiles import CONFIGS, GENERIC_SHELL, LANGUAGES_DIR
+from kev_dev.profiles import CONFIGS, GENERIC_SHELL, LANGUAGES_DIR, PROFILES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from kev_dev.profiles import Profile
+    from tomlkit.toml_document import TOMLDocument
 
 CONTEXT = {'help_option_names': ['-h', '--help'], 'max_content_width': 99}
 # How many uncommitted changes to show before "and N more".
@@ -44,6 +45,10 @@ Common usage:
   kev-dev create ~/src/robot -p cmake   ... for another folder, with an extra package
   kev-dev create --name arm -l cpp      choose the name and the languages
   kev-dev create --shell kev-dev        use an existing shell (kev-dev: every language)
+  kev-dev add ripgrep -l rust           add packages and languages to this project's shell
+  kev-dev add -s 'refresh=task clean build'   ... a project command
+  kev-dev remove ripgrep -e DEBUG       remove a package and an environment variable
+  kev-dev edit                          open this project's shell file in $EDITOR
   kev-dev shells                        the shells and languages there are
   kev-dev where                         the profile and repos this machine uses
 
@@ -359,18 +364,21 @@ def _add_shell(  # noqa: PLR0913 (the new shell's parts)
         )
 
 
-def _confirm_clean(repos: set[Path], *, yes: bool, adding: bool) -> None:
+def _confirm_clean(
+    repos: set[Path], *, yes: bool, adding: bool, ignore: str | None = None
+) -> None:
     """
     Warn about each repo with uncommitted changes, and ask before going on.
 
     :param repos: the repos the shell is built from
     :param yes: --yes, do not ask
     :param adding: a new shell will be added beside the changes
+    :param ignore: a path (relative to the repo) whose own changes do not count
     :raises click.Abort: the answer was no
     """
     dirty = False
     for repo in sorted(repos):
-        changes = tools.uncommitted(repo)
+        changes = [line for line in tools.uncommitted(repo) if line[3:] != ignore]
         if not changes:
             continue
         dirty = True
@@ -426,3 +434,244 @@ def where(profile: str | None, configs: Path | None, shells_repo: Path | None) -
     click.echo(f'Profile:     {found.profile.name}')
     click.echo(f'Configs:     {tilde(found.configs)}')
     click.echo(f'Shells:      {tilde(found.shells_dir)}')
+
+
+ADD_HELP = """\
+Add packages (PKG: nixpkgs attribute paths), languages, environment variables or project
+commands to the shell of the project around DIR (default: here), found from its .envrc.
+
+\b
+Examples:
+  kev-dev add ripgrep python3Packages.numpy
+  kev-dev add -l rust -l toml
+  kev-dev add -e ROS_DOMAIN_ID=7
+  kev-dev add -s 'refresh=kevdev-refresh && make clean && make' --commit
+"""
+
+REMOVE_HELP = """\
+Remove packages, languages, environment variables or project commands from the shell of the
+project around DIR (default: here).
+
+\b
+Examples:
+  kev-dev remove ripgrep
+  kev-dev remove -l toml -e ROS_DOMAIN_ID -s refresh
+"""
+
+
+def _locate_shell(found: Setup, here: Path) -> tuple[project.Project, Path, list[str]]:
+    """
+    Find the project around a folder, its shell's TOML file, and its flake's extra arguments.
+
+    :param found: the setup
+    :param here: a folder in the project
+    :return: the project, the shell file, extra nix arguments
+    :raises click.ClickException: the shell has no TOML file (hand-written, or not found)
+    """
+    proj = project.find(here)
+    dirs = [profile.shells_dir for profile in PROFILES.values()]
+    for folder in dirs:
+        path = proj.flake / folder / f'{proj.shell}.toml'
+        if path.exists():
+            args = (
+                [] if proj.flake == found.configs else PROFILES['work'].flake_args(found.configs)
+            )
+            return proj, path, args
+    for folder in dirs:
+        if (proj.flake / folder / f'{proj.shell}.nix').exists():
+            message = f'shell {proj.shell} is written by hand in Nix: change it with kev-dev edit'
+            raise click.ClickException(message)
+    message = f'no file for shell {proj.shell} in {tilde(proj.flake)}'
+    raise click.ClickException(message)
+
+
+def _change(  # noqa: PLR0913 (what changes and how)
+    found: Setup,
+    here: Path,
+    change: Callable[[TOMLDocument], list[str]],
+    *,
+    verb: str,
+    commit: bool,
+    yes: bool,
+) -> None:
+    """
+    Change a project's shell file: warn, change, stage, check with nix, commit, reload.
+
+    The file goes back to how it was when nix refuses the change.
+
+    :param found: the setup
+    :param here: a folder in the project
+    :param change: changes the document and says what it changed
+    :param verb: Added or Removed, for the message
+    :param commit: --commit
+    :param yes: --yes
+    """
+    proj, path, args = _locate_shell(found, here)
+    original = path.read_text()
+    document = shell_edit.load(path)
+    changed = change(document)
+    if not changed:
+        click.echo(f'Nothing to change in {proj.shell}.')
+        return
+    own = path.relative_to(proj.flake).as_posix()
+    _confirm_clean({proj.flake}, yes=yes, adding=True, ignore=own)
+    path.write_text(shell_edit.dump(document))
+    tools.stage(proj.flake, path)
+    try:
+        tools.check_shell(proj.flake, proj.shell, args)
+    except click.ClickException:
+        path.write_text(original)
+        tools.stage(proj.flake, path)
+        raise
+    click.echo(f'{verb} {", ".join(changed)} ({proj.shell}: {tilde(path)})')
+    if commit:
+        tools.commit(proj.flake, path, f'DEVSHELLS: Update the {proj.shell} shell')
+        click.echo(f'Committed it in {tilde(proj.flake)}.')
+    # nix-direnv watches .envrc, not the shells folder: touching it reloads on the next prompt.
+    proj.envrc.touch()
+    click.echo('The shell reloads on your next prompt in the project.')
+
+
+def edit_options(command: Callable[..., Any]) -> Callable[..., Any]:
+    """
+    Add the options add and remove share.
+
+    :param command: the command function
+    :return: the command with the options
+    """
+    options = [
+        click.option(
+            '-C',
+            '--dir',
+            'here',
+            default='.',
+            type=click.Path(file_okay=False, path_type=Path),
+            help='A folder in the project. [default: here]',
+        ),
+        click.option('--commit', is_flag=True, help='Commit the shell file.'),
+        click.option('-y', '--yes', is_flag=True, help='Do not ask about uncommitted changes.'),
+    ]
+    for option in reversed(options):
+        command = option(command)
+    return repo_options(command)
+
+
+@main.command(context_settings=CONTEXT, help=ADD_HELP)
+@click.argument('packages', nargs=-1, metavar='[PKG]...')
+@click.option('-l', '--lang', 'languages', multiple=True, metavar='LANG', help='A language.')
+@click.option('-e', '--env', 'env', multiple=True, metavar='KEY=VALUE', help='A variable.')
+@click.option(
+    '-s', '--script', 'scripts', multiple=True, metavar='NAME=COMMAND', help='A command.'
+)
+@edit_options
+def add(  # noqa: PLR0913 (one parameter per option)
+    packages: tuple[str, ...],
+    languages: tuple[str, ...],
+    env: tuple[str, ...],
+    scripts: tuple[str, ...],
+    here: Path,
+    *,
+    commit: bool,
+    yes: bool,
+    profile: str | None,
+    configs: Path | None,
+    shells_repo: Path | None,
+) -> None:
+    """Add to the project's shell (the help is ADD_HELP)."""
+    found = setup(profile, configs, shells_repo)
+    known = found.languages()
+    unknown = [language for language in languages if language not in known]
+    if unknown:
+        message = f'unknown {", ".join(unknown)}. Languages: {", ".join(known)}'
+        raise click.BadParameter(message, param_hint="'--lang'")
+    variables = shell_edit.pairs(env, '--env')
+    commands = shell_edit.pairs(scripts, '--script')
+
+    def change(document: TOMLDocument) -> list[str]:
+        return [
+            *shell_edit.add_list(document, 'packages', packages),
+            *shell_edit.add_list(document, 'languages', languages),
+            *shell_edit.set_table(document, 'env', variables),
+            *shell_edit.set_table(document, 'scripts', commands),
+        ]
+
+    _change(found, here, change, verb='Added', commit=commit, yes=yes)
+
+
+@main.command(context_settings=CONTEXT, help=REMOVE_HELP)
+@click.argument('packages', nargs=-1, metavar='[PKG]...')
+@click.option('-l', '--lang', 'languages', multiple=True, metavar='LANG', help='A language.')
+@click.option('-e', '--env', 'env', multiple=True, metavar='KEY', help='A variable.')
+@click.option('-s', '--script', 'scripts', multiple=True, metavar='NAME', help='A command.')
+@edit_options
+def remove(  # noqa: PLR0913 (one parameter per option)
+    packages: tuple[str, ...],
+    languages: tuple[str, ...],
+    env: tuple[str, ...],
+    scripts: tuple[str, ...],
+    here: Path,
+    *,
+    commit: bool,
+    yes: bool,
+    profile: str | None,
+    configs: Path | None,
+    shells_repo: Path | None,
+) -> None:
+    """Remove from the project's shell (the help is REMOVE_HELP)."""
+    found = setup(profile, configs, shells_repo)
+
+    def change(document: TOMLDocument) -> list[str]:
+        return [
+            *shell_edit.remove_list(document, 'packages', packages),
+            *shell_edit.remove_list(document, 'languages', languages),
+            *shell_edit.unset_table(document, 'env', env),
+            *shell_edit.unset_table(document, 'scripts', scripts),
+        ]
+
+    _change(found, here, change, verb='Removed', commit=commit, yes=yes)
+
+
+@main.command(context_settings=CONTEXT)
+@click.option(
+    '-C',
+    '--dir',
+    'here',
+    default='.',
+    type=click.Path(file_okay=False, path_type=Path),
+    help='A folder in the project. [default: here]',
+)
+@click.option('--nix', 'nix_file', is_flag=True, help='Open the .nix file of extra arguments.')
+@repo_options
+def edit(
+    here: Path,
+    *,
+    nix_file: bool,
+    profile: str | None,
+    configs: Path | None,
+    shells_repo: Path | None,
+) -> None:
+    """Open the project's shell file in $EDITOR, then check it with nix."""
+    found = setup(profile, configs, shells_repo)
+    proj = project.find(here)
+    candidates = [
+        proj.flake / profile_.shells_dir / f'{proj.shell}.{suffix}'
+        for suffix in (('nix',) if nix_file else ('toml', 'nix'))
+        for profile_ in PROFILES.values()
+    ]
+    existing = [path for path in candidates if path.exists()]
+    if existing:
+        path = existing[0]
+    elif nix_file and (proj.flake / found.profile.shells_dir).is_dir():
+        path = proj.flake / found.profile.shells_dir / f'{proj.shell}.nix'
+        path.write_text(
+            "# Extra arguments for the shell's builder. Values here win.\n{ pkgs, ... }:\n{\n}\n"
+        )
+    else:
+        message = f'no file for shell {proj.shell} in {tilde(proj.flake)}'
+        raise click.ClickException(message)
+    click.edit(filename=str(path))
+    tools.stage(proj.flake, path)
+    args = [] if proj.flake == found.configs else PROFILES['work'].flake_args(found.configs)
+    tools.check_shell(proj.flake, proj.shell, args)
+    proj.envrc.touch()
+    click.echo(f'{tilde(path)} checks out. The shell reloads on your next prompt in the project.')
