@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Command line: kev-dev create, add, remove, edit, shells and where."""
+"""Command line: kev-dev create, add, remove, edit, info, doctor, shells, where, completion."""
 
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ import shutil
 from typing import Any, TYPE_CHECKING
 
 import click
-from kev_dev import detect, envrc, naming, project, settings, shell_edit, shell_file, tools
+from click.shell_completion import CompletionItem, get_completion_class
+from kev_dev import detect, envrc, naming, project, settings, shell_edit, shell_file, status, tools
 from kev_dev.locate import find_repo
 from kev_dev.profiles import CONFIGS, GENERIC_SHELL, LANGUAGES_DIR, PROFILES
 
@@ -49,6 +50,8 @@ Common usage:
   kev-dev add -s 'refresh=task clean build'   ... a project command
   kev-dev remove ripgrep -e DEBUG       remove a package and an environment variable
   kev-dev edit                          open this project's shell file in $EDITOR
+  kev-dev info                          what this project's shell is and is built from
+  kev-dev doctor                        check nix, direnv and the repos, with fixes
   kev-dev shells                        the shells and languages there are
   kev-dev where                         the profile and repos this machine uses
 
@@ -170,6 +173,55 @@ def tilde(path: Path) -> str:
     return '~/' + path.relative_to(home).as_posix() if home in path.parents else str(path)
 
 
+def _complete_quietly(compute: Callable[[], list[str]], incomplete: str) -> list[CompletionItem]:
+    """
+    Offer completions, or none when the repos cannot be found.
+
+    :param compute: lists the candidates
+    :param incomplete: what has been typed
+    :return: the matching candidates
+    """
+    try:
+        candidates = compute()
+    except click.ClickException:
+        return []
+    return [CompletionItem(item) for item in candidates if item.startswith(incomplete)]
+
+
+def complete_languages(
+    _ctx: click.Context, _param: click.Parameter, incomplete: str
+) -> list[CompletionItem]:
+    """
+    Complete a language name from the configs repo's modules.
+
+    :param _ctx: click's context
+    :param _param: the option
+    :param incomplete: what has been typed
+    :return: the matching languages
+    """
+    return _complete_quietly(lambda: setup(None, None, None).languages(), incomplete)
+
+
+def complete_shells(
+    _ctx: click.Context, _param: click.Parameter, incomplete: str
+) -> list[CompletionItem]:
+    """
+    Complete a shell name from the files in the shells folders, without asking nix.
+
+    :param _ctx: click's context
+    :param _param: the option
+    :param incomplete: what has been typed
+    :return: the matching shell names
+    """
+
+    def names() -> list[str]:
+        found = setup(None, None, None)
+        folders = {found.configs / 'src/devshells/shells', found.shells_dir}
+        return sorted({path.stem for folder in folders for path in folder.glob('*.*')})
+
+    return _complete_quietly(names, incomplete)
+
+
 @click.group(context_settings=CONTEXT, help=MAIN_HELP)
 @click.version_option(package_name='kev-dev')
 def main() -> None:
@@ -200,7 +252,12 @@ def main() -> None:
     metavar='PKG',
     help='A nixpkgs package (attribute path, e.g. python3Packages.numpy). Repeat for more.',
 )
-@click.option('--shell', metavar='NAME', help='Use this existing shell instead of creating one.')
+@click.option(
+    '--shell',
+    metavar='NAME',
+    shell_complete=complete_shells,
+    help='Use this existing shell instead of creating one.',
+)
 @click.option('--commit', is_flag=True, help='Commit the new shell file in the shells repo.')
 @click.option('--no-git', is_flag=True, help='Leave a DIR that is not a git repo as it is.')
 @click.option('-f', '--force', is_flag=True, help='Replace an existing .envrc.')
@@ -436,6 +493,13 @@ def where(profile: str | None, configs: Path | None, shells_repo: Path | None) -
     click.echo(f'Shells:      {tilde(found.shells_dir)}')
 
 
+NIX_TEMPLATE = """\
+# Extra arguments for the shell's builder, beside its .toml. Values here win.
+{ pkgs, ... }:
+{
+}
+"""
+
 ADD_HELP = """\
 Add packages (PKG: nixpkgs attribute paths), languages, environment variables or project
 commands to the shell of the project around DIR (default: here), found from its .envrc.
@@ -459,6 +523,33 @@ Examples:
 """
 
 
+def _shell_files(proj: project.Project) -> tuple[Path | None, Path | None]:
+    """
+    Find a shell's TOML file and .nix file in its shells repo, under either profile's folder.
+
+    :param proj: the project
+    :return: the TOML file and the .nix file, each None when missing
+    """
+    found: dict[str, Path | None] = {'toml': None, 'nix': None}
+    for profile_ in PROFILES.values():
+        for suffix, current in found.items():
+            path = proj.flake / profile_.shells_dir / f'{proj.shell}.{suffix}'
+            if current is None and path.exists():
+                found[suffix] = path
+    return found['toml'], found['nix']
+
+
+def _flake_args(found: Setup, proj: project.Project) -> list[str]:
+    """
+    Return the extra nix arguments for a project's shells repo.
+
+    :param found: the setup
+    :param proj: the project
+    :return: none for the configs repo, the work override otherwise
+    """
+    return [] if proj.flake == found.configs else PROFILES['work'].flake_args(found.configs)
+
+
 def _locate_shell(found: Setup, here: Path) -> tuple[project.Project, Path, list[str]]:
     """
     Find the project around a folder, its shell's TOML file, and its flake's extra arguments.
@@ -469,18 +560,12 @@ def _locate_shell(found: Setup, here: Path) -> tuple[project.Project, Path, list
     :raises click.ClickException: the shell has no TOML file (hand-written, or not found)
     """
     proj = project.find(here)
-    dirs = [profile.shells_dir for profile in PROFILES.values()]
-    for folder in dirs:
-        path = proj.flake / folder / f'{proj.shell}.toml'
-        if path.exists():
-            args = (
-                [] if proj.flake == found.configs else PROFILES['work'].flake_args(found.configs)
-            )
-            return proj, path, args
-    for folder in dirs:
-        if (proj.flake / folder / f'{proj.shell}.nix').exists():
-            message = f'shell {proj.shell} is written by hand in Nix: change it with kev-dev edit'
-            raise click.ClickException(message)
+    toml, nix = _shell_files(proj)
+    if toml is not None:
+        return proj, toml, _flake_args(found, proj)
+    if nix is not None:
+        message = f'shell {proj.shell} is written by hand in Nix: change it with kev-dev edit'
+        raise click.ClickException(message)
     message = f'no file for shell {proj.shell} in {tilde(proj.flake)}'
     raise click.ClickException(message)
 
@@ -558,7 +643,15 @@ def edit_options(command: Callable[..., Any]) -> Callable[..., Any]:
 
 @main.command(context_settings=CONTEXT, help=ADD_HELP)
 @click.argument('packages', nargs=-1, metavar='[PKG]...')
-@click.option('-l', '--lang', 'languages', multiple=True, metavar='LANG', help='A language.')
+@click.option(
+    '-l',
+    '--lang',
+    'languages',
+    multiple=True,
+    metavar='LANG',
+    shell_complete=complete_languages,
+    help='A language.',
+)
 @click.option('-e', '--env', 'env', multiple=True, metavar='KEY=VALUE', help='A variable.')
 @click.option(
     '-s', '--script', 'scripts', multiple=True, metavar='NAME=COMMAND', help='A command.'
@@ -600,7 +693,15 @@ def add(  # noqa: PLR0913 (one parameter per option)
 
 @main.command(context_settings=CONTEXT, help=REMOVE_HELP)
 @click.argument('packages', nargs=-1, metavar='[PKG]...')
-@click.option('-l', '--lang', 'languages', multiple=True, metavar='LANG', help='A language.')
+@click.option(
+    '-l',
+    '--lang',
+    'languages',
+    multiple=True,
+    metavar='LANG',
+    shell_complete=complete_languages,
+    help='A language.',
+)
 @click.option('-e', '--env', 'env', multiple=True, metavar='KEY', help='A variable.')
 @click.option('-s', '--script', 'scripts', multiple=True, metavar='NAME', help='A command.')
 @edit_options
@@ -653,25 +754,150 @@ def edit(
     """Open the project's shell file in $EDITOR, then check it with nix."""
     found = setup(profile, configs, shells_repo)
     proj = project.find(here)
-    candidates = [
-        proj.flake / profile_.shells_dir / f'{proj.shell}.{suffix}'
-        for suffix in (('nix',) if nix_file else ('toml', 'nix'))
-        for profile_ in PROFILES.values()
-    ]
-    existing = [path for path in candidates if path.exists()]
-    if existing:
-        path = existing[0]
-    elif nix_file and (proj.flake / found.profile.shells_dir).is_dir():
+    toml, nix = _shell_files(proj)
+    path = nix if nix_file else (toml or nix)
+    if path is None and nix_file and (proj.flake / found.profile.shells_dir).is_dir():
         path = proj.flake / found.profile.shells_dir / f'{proj.shell}.nix'
-        path.write_text(
-            "# Extra arguments for the shell's builder. Values here win.\n{ pkgs, ... }:\n{\n}\n"
-        )
-    else:
+        path.write_text(NIX_TEMPLATE)
+    if path is None:
         message = f'no file for shell {proj.shell} in {tilde(proj.flake)}'
         raise click.ClickException(message)
     click.edit(filename=str(path))
     tools.stage(proj.flake, path)
-    args = [] if proj.flake == found.configs else PROFILES['work'].flake_args(found.configs)
-    tools.check_shell(proj.flake, proj.shell, args)
+    tools.check_shell(proj.flake, proj.shell, _flake_args(found, proj))
     proj.envrc.touch()
     click.echo(f'{tilde(path)} checks out. The shell reloads on your next prompt in the project.')
+
+
+def _shell_rows(
+    toml: Path | None, nix: Path | None, proj: project.Project
+) -> list[tuple[str, str]]:
+    """
+    Describe a shell's files and contents for info.
+
+    :param toml: its TOML file
+    :param nix: its .nix file
+    :param proj: the project
+    :return: (title, value) rows; a repeated title is left empty
+    """
+    if toml is None:
+        where = f'{tilde(nix)} (written by hand in Nix)' if nix else f'none in {tilde(proj.flake)}'
+        return [('File', where)]
+    data = status.shell_data(toml)
+    rows = [
+        ('File', tilde(toml) + (f' (+ {nix.name})' if nix else '')),
+        ('Kind', str(data.get('kind', 'kev'))),
+    ]
+    if data.get('description'):
+        rows.append(('Description', str(data['description'])))
+    for key, title in (('languages', 'Languages'), ('packages', 'Packages')):
+        values = data.get(key)
+        listed = ', '.join(map(str, values)) if isinstance(values, list) and values else '(none)'
+        rows.append((title, listed))
+    for table, title in (('env', 'Env'), ('scripts', 'Commands')):
+        values = data.get(table)
+        label = title
+        for key, value in (values if isinstance(values, dict) else {}).items():
+            text = value.get('exec', '') if isinstance(value, dict) else value
+            rows.append((label, f'{key} = {text}'))
+            label = ''
+    return rows
+
+
+@main.command(context_settings=CONTEXT)
+@click.option(
+    '-C',
+    '--dir',
+    'here',
+    default='.',
+    type=click.Path(file_okay=False, path_type=Path),
+    help='A folder in the project. [default: here]',
+)
+@repo_options
+def info(here: Path, profile: str | None, configs: Path | None, shells_repo: Path | None) -> None:
+    """Show the project's shell: what is in it and what it is built from."""
+    found = setup(profile, configs, shells_repo)
+    proj = project.find(here)
+    rows: list[tuple[str, str]] = [('Project', tilde(proj.root)), ('Shell', proj.shell)]
+    rows += _shell_rows(*_shell_files(proj), proj)
+    rows.append(
+        ('Shells repo', f'{tilde(proj.flake)} @ {status.commit_of(proj.flake).describe()}')
+    )
+    if proj.flake != found.configs:
+        described = status.commit_of(found.configs).describe()
+        rows.append(('Configs', f'{tilde(found.configs)} @ {described}'))
+    rows.append(('nixpkgs', status.locked_input(found.configs) or 'not in flake.lock'))
+    allowed = status.direnv_allowed(proj.root)
+    state = {True: 'allowed', False: 'not allowed: run direnv allow', None: 'unknown'}[allowed]
+    rows.append(('.envrc', f'{tilde(proj.envrc)} ({state})'))
+    width = max(len(title) for title, _ in rows) + 1
+    for title, value in rows:
+        click.echo(f'{title + ":" if title else "":<{width}}  {value}')
+
+
+@main.command(context_settings=CONTEXT)
+@click.option(
+    '-C',
+    '--dir',
+    'here',
+    default='.',
+    type=click.Path(file_okay=False, path_type=Path),
+    help='A folder in a project to check too. [default: here]',
+)
+@repo_options
+def doctor(
+    here: Path, profile: str | None, configs: Path | None, shells_repo: Path | None
+) -> None:
+    """Check what shells need: nix, flakes, direnv, nix-direnv, the repos, and this project."""
+    checks = [
+        status.program('nix', ['--version'], 'install nix (https://nixos.org/download)'),
+        status.flakes_enabled() if shutil.which('nix') else None,
+        status.program('direnv', ['version'], 'enable programs.direnv (src/modules/direnv.nix)'),
+        status.nix_direnv(settings.config_path().parent.parent),
+    ]
+    found = setup(profile, configs, shells_repo)
+    for name, attribute in (('configs repo', 'configs'), ('shells repo', 'shells_dir')):
+        try:
+            checks.append(status.Check(name, ok=True, detail=tilde(getattr(found, attribute))))
+        except click.ClickException as error:
+            checks.append(status.Check(name, ok=False, detail=error.message))
+    try:
+        proj = project.find(here)
+    except click.ClickException:
+        proj = None
+    if proj is not None:
+        allowed = status.direnv_allowed(proj.root)
+        checks.append(
+            status.Check(
+                '.envrc',
+                ok=allowed is not False,
+                detail=f'{tilde(proj.envrc)}' + ('' if allowed is not False else ': direnv allow'),
+            )
+        )
+        try:
+            tools.check_shell(proj.flake, proj.shell, _flake_args(found, proj))
+            checks.append(status.Check(f'shell {proj.shell}', ok=True, detail='evaluates'))
+        except click.ClickException as error:
+            checks.append(status.Check(f'shell {proj.shell}', ok=False, detail=error.message))
+    failed = 0
+    for check in checks:
+        if check is None:
+            continue
+        mark = click.style('ok  ', fg='green') if check.ok else click.style('FAIL', fg='red')
+        failed += not check.ok
+        click.echo(f'{mark} {check.name}: {check.detail}')
+    if failed:
+        raise SystemExit(1)
+
+
+@main.command(context_settings=CONTEXT)
+@click.argument('shell_name', type=click.Choice(['bash', 'zsh', 'fish']), metavar='SHELL')
+def completion(shell_name: str) -> None:
+    """
+    Print the completion script for SHELL (bash, zsh or fish).
+
+    The package installs these already. By hand: eval "$(kev-dev completion bash)".
+    """
+    cls = get_completion_class(shell_name)
+    assert cls is not None  # noqa: S101 (click has all three)
+    click.echo(cls(main, {}, 'kev-dev', '_KEV_DEV_COMPLETE').source())
