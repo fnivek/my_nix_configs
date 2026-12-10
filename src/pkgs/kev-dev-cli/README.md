@@ -12,6 +12,10 @@ kev-dev create ~/src/robot -p cmake     # another folder, with an extra package
 kev-dev create --name arm -l cpp        # choose the name and the languages
 kev-dev create --commit                 # also commit the new shell file
 kev-dev create --shell kev-dev          # use an existing shell (kev-dev: every language)
+kev-dev add ripgrep -l rust             # add packages and languages to this project's shell
+kev-dev add -s 'refresh=task clean build' -e MODE=dev   # a project command, a variable
+kev-dev remove ripgrep -e MODE          # take them out again
+kev-dev edit                            # open the shell's file in $EDITOR (--nix: the .nix)
 kev-dev shells                          # the shells and languages there are
 kev-dev where                           # the profile and repos this machine uses
 ```
@@ -35,8 +39,26 @@ kev-dev where                           # the profile and repos this machine use
 6. Writes `.envrc` (never over one without `--force`), for example
    `use flake "$HOME/src/my_nix_configs#robot-arm"`, and runs `direnv allow`.
 
-Edit the shell later in its TOML file: kind, languages, packages, env and project commands
-(`[scripts]`), see `src/devshells/README.md`.
+## Changing a shell
+
+`add` and `remove` change the shell of the project around the current folder (`-C DIR` for
+another), found from its `.envrc`:
+
+| Option | Changes |
+|---|---|
+| `PKG`... | `packages`, nixpkgs attribute paths (`ripgrep`, `python3Packages.numpy`) |
+| `-l LANG` | `languages` |
+| `-e KEY=VALUE` (`remove`: `-e KEY`) | `[env]`, environment variables |
+| `-s NAME=COMMAND` (`remove`: `-s NAME`) | `[scripts]`, project commands run from the root |
+
+The file keeps its comments and layout. The change is staged and checked with nix, and undone if
+nix refuses it. Other uncommitted work in the shells repo is warned about, with the same question
+as `create`. `--commit` commits the file. `.envrc` is touched so direnv reloads the shell on the
+next prompt.
+
+`edit` opens the TOML file, or with `--nix` the `.nix` file of extra arguments (made from a
+template when missing), for anything TOML cannot say. A shell written by hand in Nix (`kev-dev`
+itself) can only be changed with `edit`. The format is in `src/devshells/README.md`.
 
 ## Finding the repos
 
