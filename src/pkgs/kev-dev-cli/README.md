@@ -16,6 +16,8 @@ kev-dev add ripgrep -l rust             # add packages and languages to this pro
 kev-dev add -s 'refresh=task clean build' -e MODE=dev   # a project command, a variable
 kev-dev remove ripgrep -e MODE          # take them out again
 kev-dev search ripgrep                  # find a package's name for add and --pkg
+kev-dev run refresh                     # a project command, without direnv
+kev-dev run -- pytest -x                # any command in the project's shell
 kev-dev edit                            # open the shell's file in $EDITOR (--nix: the .nix)
 kev-dev info                            # what this project's shell is and is built from
 kev-dev doctor                          # check nix, direnv and the repos, with fixes
@@ -34,6 +36,14 @@ regular expression matched against names and descriptions, and all must match. I
 attribute path `kev-dev add` and `--pkg` take, the version and the description, the exact name
 first, at most 20 (`-n 0` for all). The first search of a nixpkgs revision takes about a minute,
 then nix's cache makes it a few seconds.
+
+## Running without direnv
+
+`kev-dev run COMMAND` runs a command in the project's shell where direnv is not loaded: a script,
+ssh, another shell. The shell's hook runs in the project root, as under direnv, and the command in
+the folder `run` was called from (project commands always run from the root). The banner and the
+command menu go to stderr, so stdout is the command's own, and the exit code is the command's.
+Options for the command go after `--`. `kev-dev run` alone lists the project commands.
 
 ## Checking
 
