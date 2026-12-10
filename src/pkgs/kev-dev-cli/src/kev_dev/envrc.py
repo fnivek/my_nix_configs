@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -68,4 +69,24 @@ def render(flake: Path, shell: str, home: Path, args: Sequence[str] = ()) -> str
     return (
         f'# Dev shell: {shell}. Written by kev-dev (kev-dev --help).\n'
         f'use flake {" ".join(words)}\n'
+    )
+
+
+def rename(text: str, new: str) -> str:
+    """
+    Point an .envrc at another shell of the same flake, keeping everything else in it.
+
+    :param text: the .envrc
+    :param new: the new shell's name
+    :return: the .envrc with its `use flake` line (and kev-dev's comment) naming the new shell
+    """
+    text = re.sub(
+        r'^(use flake "(?:[^"\\]|\\.)*#)([^"]+)"',
+        rf'\g<1>{new}"',
+        text,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    return re.sub(
+        r'^# Dev shell: [^.]+\.', f'# Dev shell: {new}.', text, count=1, flags=re.MULTILINE
     )

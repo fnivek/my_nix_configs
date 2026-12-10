@@ -20,6 +20,9 @@ kev-dev search ripgrep                  # find a package's name for add and --pk
 kev-dev run refresh                     # a project command, without direnv
 kev-dev run -- pytest -x                # any command in the project's shell
 kev-dev edit                            # open the shell's file in $EDITOR (--nix: the .nix)
+kev-dev rename arm2                     # rename this project's shell (files and .envrc)
+kev-dev delete                          # delete this project's shell and its .envrc (asks)
+kev-dev delete old-robot                # delete a shell by name, touching no project
 kev-dev info                            # what this project's shell is and is built from
 kev-dev doctor                          # check nix, direnv and the repos, with fixes
 kev-dev shells                          # the shells and languages there are
@@ -45,6 +48,19 @@ ssh, another shell. The shell's hook runs in the project root, as under direnv, 
 the folder `run` was called from (project commands always run from the root). The banner and the
 command menu go to stderr, so stdout is the command's own, and the exit code is the command's.
 Options for the command go after `--`. `kev-dev run` alone lists the project commands.
+
+## Renaming and deleting
+
+`kev-dev rename NEW` moves the project's shell files (`.toml`, and `.nix` if there is one) in the
+shells repo, staged as a rename, and points the project's `.envrc` at the new name. nix checks
+the renamed shell, and a refusal puts everything back. The shared `kev-dev` and `default`
+shells, and shells written by hand in Nix, are not renamed. Another project using the shell needs
+`kev-dev create --shell NEW --force`.
+
+`kev-dev delete` lists the project's shell files and its `.envrc`, asks, then deletes them, staged
+(`--keep-envrc` keeps the `.envrc`, `--yes` does not ask). `kev-dev delete NAME` deletes a shell
+by name and touches no project. The project's `.direnv/` is direnv's cache: deleting it lets nix
+garbage-collect the shell. Both take `--commit`.
 
 ## Checking
 
