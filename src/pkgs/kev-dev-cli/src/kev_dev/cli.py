@@ -29,7 +29,7 @@ from kev_dev.locate import find_repo
 from kev_dev.profiles import CONFIGS, GENERIC_SHELL, LANGUAGES_DIR, PROFILES
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from kev_dev.profiles import Profile
     from tomlkit.toml_document import TOMLDocument
@@ -56,6 +56,8 @@ Common usage:
   kev-dev search ripgrep                find a package's name for add and --pkg
   kev-dev run test                      a project command (or any: run -- CMD), no direnv
   kev-dev edit                          open this project's shell file in $EDITOR
+  kev-dev rename arm2                   rename this project's shell
+  kev-dev delete                        delete this project's shell and its .envrc
   kev-dev info                          what this project's shell is and is built from
   kev-dev doctor                        check nix, direnv and the repos, with fixes
   kev-dev shells                        the shells and languages there are
@@ -488,7 +490,7 @@ def _add_shell(  # noqa: PLR0913 (the new shell's parts)
 
 
 def _confirm_clean(
-    repos: set[Path], *, yes: bool, adding: bool, ignore: str | None = None
+    repos: set[Path], *, yes: bool, adding: bool, ignore: Collection[str] = ()
 ) -> None:
     """
     Warn about each repo with uncommitted changes, and ask before going on.
@@ -496,12 +498,12 @@ def _confirm_clean(
     :param repos: the repos the shell is built from
     :param yes: --yes, do not ask
     :param adding: a new shell will be added beside the changes
-    :param ignore: a path (relative to the repo) whose own changes do not count
+    :param ignore: paths (relative to the repo) whose own changes do not count
     :raises click.Abort: the answer was no
     """
     dirty = False
     for repo in sorted(repos):
-        changes = [line for line in tools.uncommitted(repo) if line[3:] != ignore]
+        changes = [line for line in tools.uncommitted(repo) if line[3:] not in ignore]
         if not changes:
             continue
         dirty = True
@@ -668,7 +670,7 @@ def _change(  # noqa: PLR0913 (what changes and how)
         click.echo(f'Nothing to change in {proj.shell}.')
         return
     own = path.relative_to(proj.flake).as_posix()
-    _confirm_clean({proj.flake}, yes=yes, adding=True, ignore=own)
+    _confirm_clean({proj.flake}, yes=yes, adding=True, ignore={own})
     path.write_text(shell_edit.dump(document))
     tools.stage(proj.flake, path)
     try:
@@ -855,6 +857,158 @@ def edit(
     tools.check_shell(proj.flake, proj.shell, _flake_args(found, proj))
     proj.envrc.touch()
     click.echo(f'{tilde(path)} checks out. The shell reloads on your next prompt in the project.')
+
+
+RENAME_HELP = """\
+Rename the shell of the project around DIR (default: here): its files in the shells repo, and
+the project's .envrc. Another project using the same shell needs
+`kev-dev create --shell NEW --force` after.
+
+\b
+Examples:
+  kev-dev rename arm2
+  kev-dev rename arm2 --commit
+"""
+
+DELETE_HELP = """\
+Delete the shell of the project around DIR (default: here), its files in the shells repo, and the
+project's .envrc (--keep-envrc keeps it). With NAME, delete that shell of the shells repo and
+touch no project. Asks first (--yes does not). Committed files come back with git.
+
+\b
+Examples:
+  kev-dev delete
+  kev-dev delete old-robot --commit
+"""
+
+
+def _project_shell_files(proj: project.Project) -> list[Path]:
+    """
+    List a project's shell files, refusing the shared shells.
+
+    :param proj: the project
+    :return: its .toml and .nix files, at least one
+    :raises click.ClickException: a shared shell, or no file for the shell
+    """
+    if proj.shell in {GENERIC_SHELL, 'default'}:
+        message = (
+            f"{proj.shell} is a shared shell, not this project's own: kev-dev create makes one"
+        )
+        raise click.ClickException(message)
+    files = [path for path in _shell_files(proj) if path is not None]
+    if not files:
+        message = f'no file for shell {proj.shell} in {tilde(proj.flake)}'
+        raise click.ClickException(message)
+    return files
+
+
+@main.command(context_settings=CONTEXT, help=RENAME_HELP)
+@click.argument('new_name', metavar='NEW')
+@edit_options
+def rename(  # noqa: PLR0913 (one parameter per option)
+    new_name: str,
+    here: Path,
+    *,
+    commit: bool,
+    yes: bool,
+    profile: str | None,
+    configs: Path | None,
+    shells_repo: Path | None,
+) -> None:
+    """Rename the project's shell (the help is RENAME_HELP)."""
+    found = setup(profile, configs, shells_repo)
+    proj = project.find(here)
+    new = naming.check(new_name)
+    files = _project_shell_files(proj)
+    if files == [path for path in files if path.suffix == '.nix']:
+        message = f'shell {proj.shell} is written by hand in Nix: rename its file and name by hand'
+        raise click.ClickException(message)
+    args = _flake_args(found, proj)
+    moves = [(path, path.with_name(f'{new}{path.suffix}')) for path in files]
+    taken = [new_path for _, new_path in moves if new_path.exists()]
+    if taken or new in tools.flake_shells(proj.flake, args):
+        message = f'a shell named {new} exists in {tilde(proj.flake)}: pick another name'
+        raise click.ClickException(message)
+    own = {path.relative_to(proj.flake).as_posix() for path in files}
+    _confirm_clean({proj.flake}, yes=yes, adding=True, ignore=own)
+
+    envrc_text = proj.envrc.read_text()
+    for old_path, new_path in moves:
+        tools.move(proj.flake, old_path, new_path)
+    toml = next(new_path for _, new_path in moves if new_path.suffix == '.toml')
+    toml.write_text(
+        toml.read_text().replace(f'# The {proj.shell} shell,', f'# The {new} shell,', 1)
+    )
+    tools.stage(proj.flake, toml)
+    proj.envrc.write_text(envrc.rename(envrc_text, new))
+    try:
+        tools.check_shell(proj.flake, new, args)
+    except click.ClickException:
+        for old_path, new_path in moves:
+            tools.move(proj.flake, new_path, old_path)
+        toml_back = next(old for old, _ in moves if old.suffix == '.toml')
+        toml_back.write_text(
+            toml_back.read_text().replace(f'# The {new} shell,', f'# The {proj.shell} shell,', 1)
+        )
+        tools.stage(proj.flake, toml_back)
+        proj.envrc.write_text(envrc_text)
+        raise
+    click.echo(f'Renamed shell {proj.shell} to {new} ({tilde(toml)}), and {tilde(proj.envrc)}.')
+    if commit:
+        paths = [path for move_ in moves for path in move_]
+        tools.commit(proj.flake, paths, f'DEVSHELLS: Rename the {proj.shell} shell to {new}')
+        click.echo(f'Committed it in {tilde(proj.flake)}.')
+    click.echo(
+        f'Another project using {proj.shell} needs: kev-dev create --shell {new} --force. '
+        'The shell reloads on your next prompt here.'
+    )
+
+
+@main.command(context_settings=CONTEXT, help=DELETE_HELP)
+@click.argument('name', required=False, shell_complete=complete_shells)
+@click.option('--keep-envrc', is_flag=True, help="Keep the project's .envrc.")
+@edit_options
+def delete(  # noqa: PLR0913 (one parameter per option)
+    name: str | None,
+    here: Path,
+    *,
+    keep_envrc: bool,
+    commit: bool,
+    yes: bool,
+    profile: str | None,
+    configs: Path | None,
+    shells_repo: Path | None,
+) -> None:
+    """Delete a shell (the help is DELETE_HELP)."""
+    found = setup(profile, configs, shells_repo)
+    if name is not None:
+        proj = project.Project(Path(), found.shells_repo, name)
+        envrc_file = None
+    else:
+        proj = project.find(here)
+        envrc_file = None if keep_envrc else proj.envrc
+    files = _project_shell_files(proj)
+    own = {path.relative_to(proj.flake).as_posix() for path in files}
+    _confirm_clean({proj.flake}, yes=yes, adding=False, ignore=own)
+    listing = ''.join(f'\n  {tilde(path)}' for path in [*files, *filter(None, [envrc_file])])
+    click.echo(f'Deleting shell {proj.shell}:{listing}')
+    if not yes:
+        click.confirm('Delete them?', abort=True)
+    for path in files:
+        tools.remove(proj.flake, path)
+    if envrc_file is not None and envrc_file.exists():
+        envrc_file.unlink()
+        if (envrc_file.parent / '.direnv').is_dir():
+            click.echo(
+                f"{tilde(envrc_file.parent / '.direnv')} is direnv's cache of the shell: "
+                'delete it to let nix garbage-collect the shell.'
+            )
+    click.echo(f'Deleted shell {proj.shell}.')
+    if commit:
+        tools.commit(proj.flake, files, f'DEVSHELLS: Delete the {proj.shell} shell')
+        click.echo(f'Committed it in {tilde(proj.flake)}.')
+    else:
+        click.echo(f'Staged, not committed: commit it in {tilde(proj.flake)} (or --commit).')
 
 
 def _shell_rows(
