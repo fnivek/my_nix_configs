@@ -15,6 +15,7 @@ kev-dev create --shell kev-dev          # use an existing shell (kev-dev: every 
 kev-dev add ripgrep -l rust             # add packages and languages to this project's shell
 kev-dev add -s 'refresh=task clean build' -e MODE=dev   # a project command, a variable
 kev-dev remove ripgrep -e MODE          # take them out again
+kev-dev search ripgrep                  # find a package's name for add and --pkg
 kev-dev edit                            # open the shell's file in $EDITOR (--nix: the .nix)
 kev-dev info                            # what this project's shell is and is built from
 kev-dev doctor                          # check nix, direnv and the repos, with fixes
@@ -24,6 +25,15 @@ kev-dev where                           # the profile and repos this machine use
 
 `kev-dev <command> --help` lists every option. Tab completion (bash, zsh, fish) comes with the
 package, and completes shell names and languages.
+
+## Finding packages
+
+`kev-dev search TERM...` searches the nixpkgs the shells are built from (`nixpkgs-unstable` as
+my_nix_configs' `flake.lock` pins it), so what it finds is what a shell can have. Each TERM is a
+regular expression matched against names and descriptions, and all must match. It prints the
+attribute path `kev-dev add` and `--pkg` take, the version and the description, the exact name
+first, at most 20 (`-n 0` for all). The first search of a nixpkgs revision takes about a minute,
+then nix's cache makes it a few seconds.
 
 ## Checking
 

@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Command line: kev-dev create, add, remove, edit, info, doctor, shells, where, completion."""
+"""Command line: the kev-dev commands (kev-dev --help lists them)."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from typing import Any, TYPE_CHECKING
 import click
 from click.shell_completion import CompletionItem, get_completion_class
 from kev_dev import detect, envrc, naming, project, settings, shell_edit, shell_file, status, tools
+from kev_dev import search as search_mod
 from kev_dev.locate import find_repo
 from kev_dev.profiles import CONFIGS, GENERIC_SHELL, LANGUAGES_DIR, PROFILES
 
@@ -52,6 +53,7 @@ Common usage:
   kev-dev add ripgrep -l rust           add packages and languages to this project's shell
   kev-dev add -s 'refresh=task clean build'   ... a project command
   kev-dev remove ripgrep -e DEBUG       remove a package and an environment variable
+  kev-dev search ripgrep                find a package's name for add and --pkg
   kev-dev edit                          open this project's shell file in $EDITOR
   kev-dev info                          what this project's shell is and is built from
   kev-dev doctor                        check nix, direnv and the repos, with fixes
@@ -951,6 +953,59 @@ def doctor(
         click.echo(f'{mark} {check.name}: {check.detail}')
     if failed:
         raise SystemExit(1)
+
+
+SEARCH_HELP = """\
+Search the nixpkgs the shells are built from (the configs' flake.lock) for packages. TERM is a
+regular expression matched against names and descriptions, and all must match. The names
+printed are what kev-dev add and --pkg take. The first search of a nixpkgs takes about a minute.
+
+\b
+Examples:
+  kev-dev search ripgrep
+  kev-dev search numpy -n 5
+  kev-dev search '^clang' tools
+"""
+
+
+@main.command(context_settings=CONTEXT, help=SEARCH_HELP)
+@click.argument('terms', nargs=-1, required=True, metavar='TERM...')
+@click.option(
+    '-n',
+    '--limit',
+    default=20,
+    show_default=True,
+    type=click.IntRange(min=0),
+    help='Show at most this many (0: all).',
+)
+@repo_options
+def search(
+    terms: tuple[str, ...],
+    limit: int,
+    profile: str | None,
+    configs: Path | None,
+    shells_repo: Path | None,
+) -> None:
+    """Search nixpkgs (the help is SEARCH_HELP)."""
+    found = setup(profile, configs, shells_repo)
+    packages = search_mod.search(found.configs, terms)
+    if not packages:
+        message = f'no package matches {" ".join(terms)}'
+        raise click.ClickException(message)
+    shown = packages[:limit] if limit else packages
+    name_width = max(len(package.attr) for package in shown)
+    version_width = max(len(package.version) for package in shown)
+    columns = shutil.get_terminal_size().columns
+    for package in shown:
+        line = f'{package.attr:<{name_width}}  {package.version:<{version_width}}  '
+        room = max(columns - len(line), 20)
+        description = package.description
+        if len(description) > room:
+            description = description[: room - 3] + '...'
+        click.echo(f'{line}{description}'.rstrip())
+    if len(shown) < len(packages):
+        click.echo(f'... {len(packages) - len(shown)} more (-n 0 shows all, or narrow the search)')
+    click.echo(f'Add one: kev-dev add {shown[0].attr}')
 
 
 @main.command(context_settings=CONTEXT)
