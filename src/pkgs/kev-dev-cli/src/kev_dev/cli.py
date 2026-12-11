@@ -54,6 +54,7 @@ Common usage:
   kev-dev add -s 'refresh=task clean build'   ... a project command
   kev-dev remove ripgrep -e DEBUG       remove a package and an environment variable
   kev-dev search ripgrep                find a package's name for add and --pkg
+  kev-dev run test                      a project command (or any: run -- CMD), no direnv
   kev-dev edit                          open this project's shell file in $EDITOR
   kev-dev info                          what this project's shell is and is built from
   kev-dev doctor                        check nix, direnv and the repos, with fixes
@@ -953,6 +954,81 @@ def doctor(
         click.echo(f'{mark} {check.name}: {check.detail}')
     if failed:
         raise SystemExit(1)
+
+
+RUN_HELP = """\
+Run a command in the shell of the project around DIR (default: here), without direnv: in a
+script, over ssh, from another shell. The shell's hook runs in the project root, as under
+direnv, and the command runs here. Only the command's output goes to stdout, so it can be piped.
+The exit code is the command's. With no COMMAND, lists the shell's project commands.
+
+\b
+Examples:
+  kev-dev run                   the project commands there are
+  kev-dev run refresh           a project command
+  kev-dev run -- pytest -x      any command: put options after --
+  kev-dev run -C ~/src/arm -- cargo build
+"""
+
+
+@main.command(
+    context_settings={**CONTEXT, 'ignore_unknown_options': True, 'allow_interspersed_args': False},
+    help=RUN_HELP,
+)
+@click.argument('command', nargs=-1, type=click.UNPROCESSED, metavar='[COMMAND [ARG]...]')
+@click.option(
+    '-C',
+    '--dir',
+    'here',
+    default='.',
+    type=click.Path(file_okay=False, path_type=Path),
+    help='A folder in the project. [default: here]',
+)
+@repo_options
+def run(
+    command: tuple[str, ...],
+    here: Path,
+    profile: str | None,
+    configs: Path | None,
+    shells_repo: Path | None,
+) -> None:
+    """Run a command in the project's shell (the help is RUN_HELP)."""
+    found = setup(profile, configs, shells_repo)
+    proj = project.find(here)
+    if not command:
+        _list_commands(proj)
+        return
+    tools.exec_in_shell(
+        f'{proj.flake}#{proj.shell}',
+        _flake_args(found, proj),
+        proj.root,
+        here.expanduser().resolve(),
+        command,
+    )
+
+
+def _list_commands(proj: project.Project) -> None:
+    """
+    List a project's commands, from its shell's TOML file.
+
+    :param proj: the project
+    """
+    toml, _ = _shell_files(proj)
+    scripts = status.shell_data(toml).get('scripts') if toml else None
+    if not isinstance(scripts, dict) or not scripts:
+        click.echo(
+            f'Shell {proj.shell} has no project commands (add one: kev-dev add -s NAME=COMMAND). '
+            'kev-dev run -- COMMAND runs any command in it.'
+        )
+        return
+    click.echo(f'Commands of shell {proj.shell} (kev-dev run NAME):')
+    for name, script in scripts.items():
+        text = (
+            script.get('description') or script.get('exec', '')
+            if isinstance(script, dict)
+            else script
+        )
+        click.echo(f'  {name:<16} {text}')
 
 
 SEARCH_HELP = """\

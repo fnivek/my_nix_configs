@@ -16,7 +16,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import click
@@ -24,6 +27,7 @@ import click
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
+    from typing import NoReturn
 
     Runner = Callable[[Sequence[str]], str]
 
@@ -155,3 +159,67 @@ def check_shell(flake: Path, name: str, args: Sequence[str] = (), runner: Runner
     runner(
         ['nix', 'eval', '--raw', *args, f'path:{flake}#devShells.{system(runner)}.{name}.drvPath']
     )
+
+
+def develop_command(
+    flake_ref: str,
+    nix_args: Sequence[str],
+    here: Path,
+    command: Sequence[str],
+    saved_stdout: int,
+) -> list[str]:
+    """
+    Build the nix develop command that runs a command in a shell.
+
+    The shell's hook prints its banner and command menu to stdout, so stdout points at stderr
+    while the hook runs, and the command gets the real stdout back from saved_stdout: what it
+    prints can be piped. The hook runs where nix develop starts (the project root, as under
+    direnv), then the command runs in here.
+
+    :param flake_ref: <flake>#<shell>
+    :param nix_args: extra nix arguments (--override-input ...)
+    :param here: where the command runs
+    :param command: the command and its arguments
+    :param saved_stdout: the file descriptor holding the real stdout
+    :return: the program and its arguments
+    """
+    script = f'exec 1>&{saved_stdout} {saved_stdout}>&-; cd "$1" && shift && exec "$@"'
+    return [
+        'nix',
+        'develop',
+        flake_ref,
+        *nix_args,
+        '--command',
+        'sh',
+        '-c',
+        script,
+        'sh',
+        str(here),
+        *command,
+    ]
+
+
+def exec_in_shell(
+    flake_ref: str, nix_args: Sequence[str], root: Path, here: Path, command: Sequence[str]
+) -> NoReturn:
+    """
+    Replace this process with the command, run in a dev shell. Its exit code is the command's.
+
+    :param flake_ref: <flake>#<shell>
+    :param nix_args: extra nix arguments (--override-input ...)
+    :param root: the project root, where the shell's hook runs
+    :param here: where the command runs
+    :param command: the command and its arguments
+    :raises click.ClickException: nix is not on PATH
+    """
+    if shutil.which('nix') is None:
+        message = 'nix not found on PATH'
+        raise click.ClickException(message)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    saved = os.dup(1)
+    os.set_inheritable(saved, True)  # noqa: FBT003 (os's own signature)
+    os.dup2(2, 1)
+    args = develop_command(flake_ref, nix_args, here, command, saved)
+    os.chdir(root)
+    os.execvp(args[0], args)  # noqa: S606 (fixed program, arguments as a list, no shell)
