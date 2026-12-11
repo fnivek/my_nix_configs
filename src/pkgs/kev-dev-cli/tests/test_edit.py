@@ -246,3 +246,31 @@ def test_edit_hand_written_and_missing(
     (root / '.envrc').write_text('use flake "/elsewhere#ghost"\n')
     result = run(runner, 'edit', '-C', str(root))
     assert 'no file for shell ghost in /elsewhere' in result.output
+
+
+def test_hooks_keep_their_order(home: Home, runner: CliRunner, made: Path) -> None:
+    """Hooks are added at the end in the order given, never twice, and removed keeping order."""
+    first = run(runner, 'add', '-k', 'make setup', '-k', 'echo b', '-C', str(made))
+    assert first.exit_code == 0, first.output
+    assert "Added hook 'make setup', hook 'echo b'" in first.output
+    again = run(runner, 'add', '-k', 'echo a', '-k', 'make setup', '-C', str(made))
+    assert again.exit_code == 0, again.output
+    assert "Added hook 'echo a' (arm:" in again.output
+    assert 'hooks = ["make setup", "echo b", "echo a"]' in shell_text(home)
+
+    middle = run(runner, 'remove', '-k', 'echo b', '-C', str(made))
+    assert middle.exit_code == 0, middle.output
+    assert 'hooks = ["make setup", "echo a"]' in shell_text(home)
+    every = run(runner, 'remove', '-k', 'make setup', '-k', 'echo a', '-C', str(made))
+    assert every.exit_code == 0, every.output
+    assert 'hooks' not in shell_text(home)
+
+
+def test_hooks_in_info(runner: CliRunner, made: Path) -> None:
+    """Info lists each hook, in order, under one Hooks title."""
+    assert run(runner, 'add', '-k', 'make setup', '-k', 'echo b', '-C', str(made)).exit_code == 0
+    lines = run(runner, 'info', '-C', str(made)).output.splitlines()
+    start = next(index for index, line in enumerate(lines) if line.startswith('Hooks:'))
+    assert lines[start].split(None, 1)[1] == 'make setup'
+    assert lines[start + 1].split(None) == ['echo', 'b']
+    assert lines[start + 1].startswith(' ')

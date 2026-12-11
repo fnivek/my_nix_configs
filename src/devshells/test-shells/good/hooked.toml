@@ -1,0 +1,2 @@
+languages = []
+hooks = ["echo one > hooks.txt", "echo two >> hooks.txt", "export HOOKED=yes"]
