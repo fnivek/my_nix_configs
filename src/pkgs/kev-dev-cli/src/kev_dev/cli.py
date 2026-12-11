@@ -23,7 +23,18 @@ from typing import Any, TYPE_CHECKING
 
 import click
 from click.shell_completion import CompletionItem, get_completion_class
-from kev_dev import detect, envrc, naming, project, settings, shell_edit, shell_file, status, tools
+from kev_dev import (
+    detect,
+    envrc,
+    locate,
+    naming,
+    project,
+    settings,
+    shell_edit,
+    shell_file,
+    status,
+    tools,
+)
 from kev_dev import search as search_mod
 from kev_dev.locate import find_repo
 from kev_dev.profiles import CONFIGS, GENERIC_SHELL, LANGUAGES_DIR, PROFILES
@@ -64,9 +75,10 @@ Common usage:
   kev-dev where                         the profile and repos this machine uses
 
 The repos are in different places on each machine, so they are found, never assumed:
---configs and --shells-repo, else $KEV_DEV_CONFIGS and $KEV_DEV_PROJECT_SPECIFIC, else a search of
-your home folder. Personal machines keep shells in my_nix_configs (src/devshells/shells/), work
-machines (--profile work) in kev_dev_project_specific.
+--configs and --shells-repo, else $KEV_DEV_CONFIGS and $KEV_DEV_PROJECT_SPECIFIC, else where a
+search of your home folder found them before (kev-dev where --forget), else that search.
+Personal machines keep shells in my_nix_configs (src/devshells/shells/), work machines
+(--profile work) in kev_dev_project_specific.
 """
 
 CREATE_HELP = """\
@@ -552,13 +564,36 @@ def shells(profile: str | None, configs: Path | None, shells_repo: Path | None) 
 
 
 @main.command(context_settings=CONTEXT)
+@click.option(
+    '--forget', is_flag=True, help='Forget the checkouts found before, and search again.'
+)
 @repo_options
-def where(profile: str | None, configs: Path | None, shells_repo: Path | None) -> None:
-    """Show this machine's profile and the repos it found."""
+def where(
+    profile: str | None, configs: Path | None, shells_repo: Path | None, *, forget: bool
+) -> None:
+    """
+    Show this machine's profile, the repos, and how they were found.
+
+    A checkout found by searching ~ is saved (~/.local/state/kev-dev/repos.toml) and used while it
+    is still there. --forget makes the next command search again, after a second clone.
+    """
+    state = locate.state_path()
+    if forget:
+        click.echo(f'Forgot {tilde(state)}.' if locate.forget(state) else 'Nothing saved.')
     found = setup(profile, configs, shells_repo)
+    how = {
+        'given': 'given',
+        'saved': f'saved in {tilde(state)}',
+        'found': f'found under ~, saved in {tilde(state)}',
+    }
+    configs_path, configs_how = locate.locate(CONFIGS, configs)
     click.echo(f'Profile:     {found.profile.name}')
-    click.echo(f'Configs:     {tilde(found.configs)}')
-    click.echo(f'Shells:      {tilde(found.shells_dir)}')
+    click.echo(f'Configs:     {tilde(configs_path)} ({how.get(configs_how, configs_how)})')
+    if found.profile.shells_repo == CONFIGS:
+        shells_how = configs_how
+    else:
+        _, shells_how = locate.locate(found.profile.shells_repo, shells_repo)
+    click.echo(f'Shells:      {tilde(found.shells_dir)} ({how.get(shells_how, shells_how)})')
 
 
 NIX_TEMPLATE = """\

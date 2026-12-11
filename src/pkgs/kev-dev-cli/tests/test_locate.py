@@ -15,15 +15,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import shutil
 from typing import TYPE_CHECKING
 
-from kev_dev.locate import candidates, find_repo, RepoNotFoundError
+from kev_dev.locate import candidates, find_repo, forget, locate, RepoNotFoundError, state_path
 from kev_dev.profiles import CONFIGS, PROJECT_SPECIFIC
 import pytest
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from tests.conftest import Home
 
 
@@ -90,3 +90,70 @@ def test_search_skips_unreadable_folders(tmp_path: Path) -> None:
         assert [path.name for path in candidates(tmp_path)] == ['locked']
     finally:
         locked.chmod(0o755)
+
+
+def test_search_result_saved_and_reused(home: Home) -> None:
+    """A checkout found by searching is saved, and used next time without searching."""
+    state = home.path / '.local' / 'state' / 'kev-dev' / 'repos.toml'
+    assert locate(CONFIGS) == (home.configs, 'found')
+    assert f'my_nix_configs = "{home.configs}"' in state.read_text()
+    # A second clone would make the search ambiguous: the saved one is used instead.
+    second = home.path / 'other' / 'my_nix_configs'
+    shutil.copytree(home.configs, second)
+    assert locate(CONFIGS) == (home.configs, 'saved')
+    assert locate(PROJECT_SPECIFIC) == (home.work, 'found')
+    assert 'kev_dev_project_specific = ' in state.read_text()
+    assert 'my_nix_configs = ' in state.read_text()
+
+
+def test_stale_saved_path_searches_again(home: Home) -> None:
+    """A saved checkout that moved is searched for again, and the new place saved."""
+    assert locate(CONFIGS)[1] == 'found'
+    moved = home.path / 'code' / 'my_nix_configs'
+    moved.parent.mkdir()
+    home.configs.rename(moved)
+    assert locate(CONFIGS) == (moved, 'found')
+    assert locate(CONFIGS) == (moved, 'saved')
+
+
+def test_flag_and_variable_beat_saved(home: Home, tmp_path: Path) -> None:
+    """A given path and the variable still win over a saved one, and are not saved."""
+    other = tmp_path / 'elsewhere'
+    shutil.copytree(home.configs, other)
+    state = home.path / '.local' / 'state' / 'kev-dev' / 'repos.toml'
+    assert locate(CONFIGS, other) == (other, 'given')
+    assert not state.exists()
+    assert locate(CONFIGS)[1] == 'found'
+    environ = {'KEV_DEV_CONFIGS': str(other), 'XDG_STATE_HOME': str(state.parent.parent)}
+    assert locate(CONFIGS, environ=environ) == (other, '$KEV_DEV_CONFIGS')
+    assert f'"{home.configs}"' in state.read_text()
+
+
+def test_unreadable_or_unwritable_state(home: Home) -> None:
+    """A broken state file is ignored, and one that cannot be written is not an error."""
+    state = home.path / '.local' / 'state' / 'kev-dev' / 'repos.toml'
+    state.parent.mkdir(parents=True)
+    state.write_text('not = [toml')
+    assert locate(CONFIGS) == (home.configs, 'found')
+    assert locate(CONFIGS) == (home.configs, 'saved')
+    state.unlink()
+    state.parent.chmod(0o500)
+    try:
+        assert locate(CONFIGS) == (home.configs, 'found')
+    finally:
+        state.parent.chmod(0o755)
+
+
+def test_state_path(tmp_path: Path) -> None:
+    """$XDG_STATE_HOME, else ~/.local/state."""
+    assert state_path({'XDG_STATE_HOME': '/s'}) == Path('/s/kev-dev/repos.toml')
+    assert state_path({}, tmp_path) == tmp_path / '.local/state/kev-dev/repos.toml'
+
+
+def test_forget(tmp_path: Path) -> None:
+    """Forgetting deletes the file, and says when there was nothing."""
+    state = tmp_path / 'repos.toml'
+    assert not forget(state)
+    state.write_text('')
+    assert forget(state)
+    assert not state.exists()
