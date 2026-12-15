@@ -181,6 +181,25 @@ tasks:
           nix shell --inputs-from . nixpkgs#i3 nixpkgs#xvfb-run nixpkgs#xterm
           -c xvfb-run -a {{ .ITEM }} {{ .PACKAGE }}
 
+  test-vm:
+    desc: Run the NixOS VM tests (slow, need KVM).
+    summary: |
+      Builds every test in the flake's legacyPackages.<system>.vmTests. Each boots a NixOS VM, so
+      they take minutes and are kept out of `task check`. Needs KVM (/dev/kvm); NixOS hosts have it.
+      CI runs them in the test-vm job.
+
+      Usage:
+        task test-vm
+        nix build -L .#vmTests.<name>    # one test
+    vars:
+      TESTS:
+        sh: >-
+          nix eval --raw .#legacyPackages.x86_64-linux.vmTests
+          --apply 'tests: builtins.concatStringsSep " " (builtins.attrNames tests)'
+    cmds:
+      # A shell loop, so no tests at all is a pass rather than a build of `.#vmTests.`.
+      - for test in {{.TESTS}}; do nix build --no-link -L ".#vmTests.$test" || exit 1; done
+
   update:
     desc: Updates all flake inputs.
     summary: |
