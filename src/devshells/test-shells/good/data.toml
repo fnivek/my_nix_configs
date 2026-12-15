@@ -1,0 +1,5 @@
+languages = ["nix"]
+packages = ["jq", "python3Packages.pyyaml"]
+
+[env]
+GREETING = "hi"

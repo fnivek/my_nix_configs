@@ -49,16 +49,48 @@ provides read them there: ruff's server reads the nearest `pyproject.toml`, clan
 
 ## Adding a shell
 
-A general shell is one entry in `shells.nix`:
+Each general shell is a file in `shells/`, named after the shell. `lib/load-shells.nix` loads the
+folder, so adding a shell edits nothing else. Three shapes:
+
+| Files | For |
+|---|---|
+| `<name>.toml` | Most shells: data only. `kev-dev` writes and edits these |
+| `<name>.toml` and `<name>.nix` | The data, plus arguments TOML cannot say. The `.nix` values win |
+| `<name>.nix` alone | A shell written by hand (`kev-dev`, `default`, `example-devcontainer`) |
+
+```toml
+# shells/robot.toml
+kind = "kev"                      # kev (default), devcontainer, ros2 or moveit-pro
+languages = ["cpp", "python"]     # files in languages/
+packages = ["cmake", "python3Packages.numpy"]   # nixpkgs attribute paths
+description = "The robot arm"     # optional, for people
+
+[env]                             # environment variables in the shell
+ROS_DOMAIN_ID = "7"
+```
 
 ```nix
-my-project = mkKevShell {
-  name = "my-project";
-  languages = [ "cpp" "python" ];   # files in languages/
-  packages = [ pkgs.cmake ];        # more tools
+# shells/robot.nix: extra arguments for the kind's builder
+{ pkgs, ... }:
+{
   helix.config.editor.rulers = [ 120 ];   # overrides, same shape as helix.nix
-};
+}
 ```
+
+```nix
+# shells/hand-made.nix: a whole shell
+{ pkgs, mkKevShell, ... }:
+mkKevShell {
+  name = "hand-made";
+  languages = [ "rust" ];
+}
+```
+
+A `.nix` file is called with `pkgs`, `lib`, `mkKevShell`, `mkDevcontainerShell`, `mkRos2Shell`,
+`mkMoveItProShell` and `languageModules`. Any other TOML key goes to the kind's builder as an
+argument (`image`, `prefix` for a devcontainer). For the `kev` kind an unknown key is an error,
+since mkKevShell would quietly turn it into an environment variable. An unknown kind or package
+is an error too, naming the shell.
 
 A shell around one package or tool (a Python package, the VM) is made in `flake.nix`, from the
 package's own environment: `mkKevShell { name; languages; inputsFrom = [ package.devShell ]; }`.
@@ -150,7 +182,8 @@ kinds do not change. `lib/ros2.nix` is the example.
 
 A repo of shells that do not belong here (work projects) builds them on this mechanism through
 the flake's `lib.devshells.<system>`: `pkgs`, `mkKevShell`, `mkDevcontainerShell`, `mkRos2Shell`,
-`mkMoveItProShell` and `languageModules`. Its `.envrc` points the input at the local checkout, so
+`mkMoveItProShell`, `languageModules` and `loadShells` (`devShells = loadShells ./shells;` loads
+a folder laid out as above). Its `.envrc` points the input at the local checkout, so
 its shells match the system you switched to:
 
 ```bash
@@ -179,7 +212,9 @@ then the image, no exceptions).
 
 ## Checks
 
-`nix flake check` runs `tests.nix`: entering a shell in a repo subfolder writes the merged files
+`nix flake check` runs `tests.nix`: the shells folder loader on `test-shells/` (a TOML shell, a
+TOML shell with its `.nix`, a hand-written shell, and a typo'd key, unknown kind or package
+refused), entering a shell in a repo subfolder writes the merged files
 and excludes exactly those paths once, a devcontainer json carries the image and the languages'
 extensions and no store paths, an unknown language is an error, a MoveIt Pro shell's json and C++
 formatter are what MoveIt Pro expects, kev-dev's main tools start, and kev-dev's `hx` loads the
