@@ -6,3 +6,6 @@ packages = ["jq"]
 
 [env]
 IN_CONTAINER = "yes"
+
+[scripts]
+refresh = "box-refresh"

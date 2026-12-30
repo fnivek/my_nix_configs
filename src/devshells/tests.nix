@@ -66,7 +66,7 @@ in
     pkgs.runCommand "devshell-load-shells" { } "touch $out";
 
   # Container kinds from TOML: packages become tools inside the container and env its
-  # containerEnv, each kind builds, and scripts are refused.
+  # containerEnv, each kind builds, and scripts run on the host.
   devshell-load-container-kinds =
     assert
       builtins.attrNames containers == [
@@ -74,7 +74,6 @@ in
         "box"
         "robot"
       ];
-    assert refused ./test-shells/bad-container;
     pkgs.runCommand "devshell-load-container-kinds"
       {
         nativeBuildInputs = [
@@ -86,6 +85,9 @@ in
       ''
         fail() { echo "FAIL: $1"; exit 1; }
         git init -q repo && cd repo
+        menu=$(. ${hookFile containers.box})
+        echo "$menu" | grep -q 'box-up  *Start' || fail "container commands not listed"
+        echo "$menu" | grep -q 'refresh  *box-refresh' || fail "project command not listed"
         . ${hookFile containers.box} > /dev/null
         json=.devcontainer/devcontainer.json
         jq -e '.image == "debian:bookworm-slim"' $json >/dev/null || fail "image"

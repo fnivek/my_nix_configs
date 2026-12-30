@@ -2,8 +2,8 @@
 #
 #   <name>.toml          data: kind, languages, packages, env, scripts. `kev-dev` edits these.
 #                        For a container kind (devcontainer, ros2, moveit-pro), packages are
-#                        tools inside the container (nixTools) and env its containerEnv; scripts
-#                        are for the kev kind only.
+#                        tools inside the container (nixTools) and env its containerEnv, while
+#                        scripts run on the host.
 #   <name>.toml + .nix   the data, plus the .nix's extra arguments for the kind's builder
 #                        (`{ pkgs, ... }: { helix.config.editor.rulers = [ 120 ]; }`). The .nix wins.
 #   <name>.nix           a shell written by hand: `{ pkgs, mkKevShell, ... }: mkKevShell { ... }`.
@@ -73,8 +73,6 @@ let
       args =
         if kind == "kev" then
           rest // env // { inherit name packages; }
-        else if checked ? scripts then
-          throw "shell ${name}: scripts are for the kev kind only, not ${kind}"
         else
           lib.recursiveUpdate rest {
             inherit name;

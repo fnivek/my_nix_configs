@@ -31,6 +31,7 @@
   gitExcludes ? [ ],
   files ? [ ],
   shellHook ? "",
+  scripts ? { }, # project commands, run on the host (mk-kev-shell.nix)
 }:
 let
   home = "/home/${remoteUser}";
@@ -151,9 +152,21 @@ let
       clipboard-provider = "x-clip"; # yank and paste through the mounted X socket
     };
   };
+
+  menu = ''
+    printf 'Container commands:\n'
+    printf '  %-16s %s\n' \
+      ${prefix}-up 'Start the container' \
+      ${prefix}-stop 'Stop it' \
+      ${prefix}-refresh 'Recreate it, after a new image or a json change' \
+      ${prefix}-shell 'A shell in it' \
+      ${prefix}dock 'Run a command in it' \
+      ${hxName} 'Helix in it'
+  '';
 in
 mkKevShell {
-  inherit name languages shellHook;
+  inherit name languages scripts;
+  shellHook = menu + shellHook;
   packages = [
     pkgs.devcontainer
     up
