@@ -32,6 +32,7 @@
   files ? [ ],
   shellHook ? "",
   nixTools ? [ ],
+  scripts ? { },
 }:
 let
   userWs = "/home/${username}/user_ws";
@@ -99,7 +100,7 @@ mkDevcontainerShell {
     name
     image
     languages
-    shellHook
+    scripts
     files
     gitExcludes
     nixTools
@@ -116,6 +117,7 @@ mkDevcontainerShell {
   ]
   ++ extraPackages;
   helix = merge.mergeHelix mpHelix helix;
+  shellHook = "printf '  %-16s %s\\n' mp-build 'colcon build in it'\n" + shellHook;
   devcontainer = lib.recursiveUpdate {
     # GPU when the host has one, resolved by the devcontainer CLI at `up` time. If the CLI ignores
     # it, the manual equivalent is runArgs = [ "--gpus" "all" ].

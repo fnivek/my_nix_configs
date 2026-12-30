@@ -119,6 +119,14 @@ is a command on PATH in the shell that:
 
 A shell without scripts is unchanged.
 
+In a container shell (devcontainer, ros2, moveit-pro) scripts run on your machine, not in the
+container. A step that needs the container goes through `<prefix>dock`:
+
+```toml
+[scripts]
+refresh = "docker build -t team:latest . && arm-refresh && armdock make"
+```
+
 ## Adding a language
 
 Add `languages/<name>.nix`. It is found on its own, with no other file to edit:
@@ -180,7 +188,7 @@ my-project = mkDevcontainerShell {
 
 Commands, named from `prefix`: `<prefix>-up`, `<prefix>-stop`, `<prefix>-refresh` (recreate after
 an image or json change), `<prefix>hx` (Helix in the container), `<prefix>-shell`,
-`<prefix>dock <cmd>` (run anything in it).
+`<prefix>dock <cmd>` (run anything in it). The shell lists them when it loads.
 
 The generated json is team-shaped and Nix-free, so it can be committed for teammates who use VS
 Code or the devcontainer CLI. The personal mounts (`/nix`, the Helix config, X11) are added by

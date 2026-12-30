@@ -24,6 +24,7 @@
   files ? [ ],
   shellHook ? "",
   nixTools ? [ ],
+  scripts ? { },
 }:
 let
   # source the workspace overlay if built, else the distro env
@@ -99,7 +100,7 @@ mkDevcontainerShell {
     image
     remoteUser
     languages
-    shellHook
+    scripts
     files
     gitExcludes
     nixTools
@@ -111,6 +112,7 @@ mkDevcontainerShell {
   shellInit = sourceRos;
   extraPackages = [ ros-build ] ++ extraPackages;
   helix = merge.mergeHelix rosHelix helix;
+  shellHook = "printf '  %-16s %s\\n' ros-build 'colcon build in it'\n" + shellHook;
   devcontainer = lib.recursiveUpdate {
     # host-side, runs before container create:
     initializeCommand = "mkdir -p \${localWorkspaceFolder}/build \${localWorkspaceFolder}/install \${localWorkspaceFolder}/log";

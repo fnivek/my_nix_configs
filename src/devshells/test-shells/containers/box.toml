@@ -1,0 +1,11 @@
+kind = "devcontainer"
+image = "debian:bookworm-slim"
+prefix = "box"
+languages = ["bash"]
+packages = ["jq"]
+
+[env]
+IN_CONTAINER = "yes"
+
+[scripts]
+refresh = "box-refresh"

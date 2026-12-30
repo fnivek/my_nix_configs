@@ -1,0 +1,3 @@
+kind = "moveit-pro"
+image = "moveit-pro-overlay-dev:test"
+username = "tester"
