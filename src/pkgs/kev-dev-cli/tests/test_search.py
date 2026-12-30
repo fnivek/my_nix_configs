@@ -75,8 +75,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 
 def test_search_uses_the_shells_nixpkgs(home: Home, calls: list[list[str]]) -> None:
-    """The search runs on the nixpkgs-unstable locked in the configs repo."""
-    search.search(home.configs, ['ripgrep'], runner=tools.run)
+    """The search runs on the nixpkgs-unstable locked in the configs repo, with every term."""
+    search.search(home.configs, ['^clang', 'tools'])
     assert calls == [
         [
             'nix',
@@ -84,7 +84,8 @@ def test_search_uses_the_shells_nixpkgs(home: Home, calls: list[list[str]]) -> N
             '--inputs-from',
             f'path:{home.configs}',
             'nixpkgs-unstable',
-            'ripgrep',
+            '^clang',
+            'tools',
             '--json',
         ]
     ]
