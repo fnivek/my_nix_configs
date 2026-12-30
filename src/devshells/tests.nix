@@ -4,6 +4,7 @@
   mkKevShell,
   mkDevcontainerShell,
   mkMoveItProShell,
+  loadShells,
   kev-dev,
 }:
 let
@@ -27,8 +28,41 @@ let
     username = "tester";
   };
   hookFile = s: pkgs.writeText "${s.name}-hook" s.shellHook;
+
+  # The shells folder loader, on fixtures (test-shells/).
+  loaded = loadShells ./test-shells/good;
+  inputs = s: map (p: p.pname or p.name) (s.nativeBuildInputs ++ s.buildInputs);
+  # tryEval sees that loading failed, not why: the messages are in lib/load-shells.nix.
+  refused =
+    dir:
+    let
+      result = builtins.tryEval (builtins.deepSeq (lib.mapAttrs (_: s: s.drvPath) (loadShells dir)) true);
+    in
+    !result.success;
+  inherit (pkgs) lib;
 in
 {
+  # A shells folder: a TOML shell, a TOML shell with a .nix whose values win, a hand-written shell,
+  # and a typo'd key, unknown kind or unknown package refused.
+  devshell-load-shells =
+    assert
+      builtins.attrNames loaded == [
+        "data"
+        "hand"
+        "mixed"
+      ];
+    assert loaded.data.GREETING == "hi";
+    assert builtins.elem "jq" (inputs loaded.data);
+    assert builtins.elem "pyyaml" (inputs loaded.data);
+    assert loaded.mixed.MIXED == "from-nix";
+    assert builtins.elem "ripgrep" (inputs loaded.mixed);
+    assert !(builtins.elem "jq" (inputs loaded.mixed));
+    assert loaded.hand.HAND == "yes";
+    assert refused ./test-shells/bad-key;
+    assert refused ./test-shells/bad-kind;
+    assert refused ./test-shells/bad-package;
+    pkgs.runCommand "devshell-load-shells" { } "touch $out";
+
   # Entering a shell in a repo subfolder writes the merged .helix/ files and the devcontainer.json
   # there, and excludes exactly those paths locally, once.
   devshell-generates-files =

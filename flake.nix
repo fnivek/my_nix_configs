@@ -142,6 +142,7 @@
           mkRos2Shell
           mkMoveItProShell
           languageModules
+          loadShells
           ;
       });
 
@@ -219,6 +220,7 @@
                 "mkRos2Shell"
                 "mkMoveItProShell"
                 "languageModules"
+                "loadShells"
               ];
             in
             assert missing == [ ] || throw "lib.devshells is missing: ${toString missing}";
