@@ -278,6 +278,21 @@ def _existing(found: Setup, shell: str) -> tuple[Path, list[str]]:
     return found.shells_repo, found.shells_args
 
 
+def _check_languages(found: Setup, given: Sequence[str]) -> None:
+    """
+    Refuse a language there is no module for.
+
+    :param found: the setup
+    :param given: --lang
+    :raises click.BadParameter: a given language has no module
+    """
+    known = found.languages()
+    unknown = [language for language in given if language not in known]
+    if unknown:
+        message = f'unknown {", ".join(unknown)}. Languages: {", ".join(known)}'
+        raise click.BadParameter(message, param_hint="'--lang'")
+
+
 def _languages(found: Setup, target: Path, given: Sequence[str], *, no_detect: bool) -> list[str]:
     """
     Pick the new shell's languages: those given, else those detected.
@@ -287,16 +302,11 @@ def _languages(found: Setup, target: Path, given: Sequence[str], *, no_detect: b
     :param given: --lang
     :param no_detect: --no-detect
     :return: the languages
-    :raises click.BadParameter: a given language has no module
     """
-    known = found.languages()
-    unknown = [language for language in given if language not in known]
-    if unknown:
-        message = f'unknown {", ".join(unknown)}. Languages: {", ".join(known)}'
-        raise click.BadParameter(message, param_hint="'--lang'")
+    _check_languages(found, given)
     if given or no_detect:
         return list(dict.fromkeys(given))
-    counts = detect.detect(target, known)
+    counts = detect.detect(target, found.languages())
     if counts:
         ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
         listing = ', '.join(f'{language} ({count})' for language, count in ranked)
@@ -532,6 +542,17 @@ def _change(  # noqa: PLR0913 (what changes and how)
     click.echo('The shell reloads on your next prompt in the project.')
 
 
+# -C, for every command that works on the project around a folder.
+dir_option = click.option(
+    '-C',
+    '--dir',
+    'here',
+    default='.',
+    type=click.Path(file_okay=False, path_type=Path),
+    help='A folder in the project. [default: here]',
+)
+
+
 def edit_options(command: Callable[..., Any]) -> Callable[..., Any]:
     """
     Add the options add and remove share.
@@ -540,14 +561,7 @@ def edit_options(command: Callable[..., Any]) -> Callable[..., Any]:
     :return: the command with the options
     """
     options = [
-        click.option(
-            '-C',
-            '--dir',
-            'here',
-            default='.',
-            type=click.Path(file_okay=False, path_type=Path),
-            help='A folder in the project. [default: here]',
-        ),
+        dir_option,
         click.option('--commit', is_flag=True, help='Commit the shell file.'),
         click.option('-y', '--yes', is_flag=True, help='Do not ask about uncommitted changes.'),
     ]
@@ -579,11 +593,7 @@ def add(  # noqa: PLR0913 (one parameter per option)
 ) -> None:
     """Add to the project's shell (the help is ADD_HELP)."""
     found = setup(profile, configs, shells_repo)
-    known = found.languages()
-    unknown = [language for language in languages if language not in known]
-    if unknown:
-        message = f'unknown {", ".join(unknown)}. Languages: {", ".join(known)}'
-        raise click.BadParameter(message, param_hint="'--lang'")
+    _check_languages(found, languages)
     variables = shell_edit.pairs(env, '--env')
     commands = shell_edit.pairs(scripts, '--script')
 
@@ -632,14 +642,7 @@ def remove(  # noqa: PLR0913 (one parameter per option)
 
 
 @main.command(context_settings=CONTEXT)
-@click.option(
-    '-C',
-    '--dir',
-    'here',
-    default='.',
-    type=click.Path(file_okay=False, path_type=Path),
-    help='A folder in the project. [default: here]',
-)
+@dir_option
 @click.option('--nix', 'nix_file', is_flag=True, help='Open the .nix file of extra arguments.')
 @repo_options
 def edit(

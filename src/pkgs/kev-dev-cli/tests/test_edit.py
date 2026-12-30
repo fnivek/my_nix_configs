@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from kev_dev.cli import main
 import pytest
-from tests.conftest import git, make_repo
+from tests.conftest import git
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -29,21 +29,6 @@ if TYPE_CHECKING:
     from tests.conftest import Home
 
 pytestmark = pytest.mark.usefixtures('path_dir')
-
-
-@pytest.fixture
-def made(home: Home, runner: CliRunner) -> Path:
-    """
-    Make a project with kev-dev create --commit, so the configs repo is clean again.
-
-    :param home: the home folder
-    :param runner: the click runner
-    :return: the project folder
-    """
-    root = make_repo(home.path / 'src' / 'arm', {'a.py': '', 'sub/b.py': ''})
-    result = runner.invoke(main, ['create', str(root), '--commit'])
-    assert result.exit_code == 0, result.output
-    return root
 
 
 def run(runner: CliRunner, *args: str, answer: str | None = None) -> Result:
@@ -104,11 +89,13 @@ def test_add_everything(home: Home, runner: CliRunner, made: Path) -> None:
 
 
 def test_add_reloads_and_commits(home: Home, runner: CliRunner, made: Path) -> None:
-    """--commit commits the file, and .envrc is touched so direnv reloads."""
+    """--commit commits the file under its shell's name, and .envrc is touched for direnv."""
+    assert run(runner, 'create', str(made), '--name', 'gripper', '-f', '--commit').exit_code == 0
     os.utime(made / '.envrc', (0, 0))
     result = run(runner, 'add', 'jq', '--commit', '-C', str(made))
     assert result.exit_code == 0, result.output
-    assert git(home.configs, 'log', '-1', '--format=%s') == 'DEVSHELLS: Update the arm shell\n'
+    assert 'Added jq (gripper:' in result.output
+    assert git(home.configs, 'log', '-1', '--format=%s') == 'DEVSHELLS: Update the gripper shell\n'
     assert (made / '.envrc').stat().st_mtime > 0
 
 
