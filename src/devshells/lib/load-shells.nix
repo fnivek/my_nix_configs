@@ -44,7 +44,7 @@ let
   fromToml =
     name:
     let
-      data = builtins.fromTOML (builtins.readFile (dir + "/${name}.toml"));
+      data = fromTOML (builtins.readFile (dir + "/${name}.toml"));
       kind = data.kind or "kev";
       builder =
         kinds.${kind}
