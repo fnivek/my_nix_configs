@@ -27,6 +27,8 @@ import click
 from kev_dev import tools
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from kev_dev.tools import Runner
 
 # The nixpkgs the dev shells are built from (src/devshells uses nixpkgs-unstable).
@@ -131,6 +133,20 @@ class Check:
     name: str
     ok: bool
     detail: str
+
+
+def attempt(name: str, action: Callable[[], str]) -> Check:
+    """
+    Check that something works: it returns the detail, or fails with what is wrong.
+
+    :param name: what is checked
+    :param action: does it
+    :return: the check
+    """
+    try:
+        return Check(name, ok=True, detail=action())
+    except click.ClickException as error:
+        return Check(name, ok=False, detail=error.message)
 
 
 def program(name: str, args: list[str], fix: str, runner: Runner = tools.run) -> Check:

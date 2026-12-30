@@ -773,6 +773,17 @@ def edit(
     click.echo(f'{tilde(path)} checks out. The shell reloads on your next prompt in the project.')
 
 
+def _titled(title: str, values: Sequence[str]) -> list[tuple[str, str]]:
+    """
+    Give each value a row, the title on the first only.
+
+    :param title: the title
+    :param values: the values
+    :return: (title, value) rows
+    """
+    return [(title if index == 0 else '', value) for index, value in enumerate(values)]
+
+
 def _shell_rows(
     toml: Path | None, nix: Path | None, proj: project.Project
 ) -> list[tuple[str, str]]:
@@ -800,23 +811,19 @@ def _shell_rows(
         rows.append((title, listed))
     for table, title in (('env', 'Env'), ('scripts', 'Commands')):
         values = data.get(table)
-        label = title
-        for key, value in (values if isinstance(values, dict) else {}).items():
-            text = value.get('exec', '') if isinstance(value, dict) else value
-            rows.append((label, f'{key} = {text}'))
-            label = ''
+        entries = values.items() if isinstance(values, dict) else ()
+        rows += _titled(
+            title,
+            [
+                f'{key} = {value.get("exec", "") if isinstance(value, dict) else value}'
+                for key, value in entries
+            ],
+        )
     return rows
 
 
 @main.command(context_settings=CONTEXT)
-@click.option(
-    '-C',
-    '--dir',
-    'here',
-    default='.',
-    type=click.Path(file_okay=False, path_type=Path),
-    help='A folder in the project. [default: here]',
-)
+@dir_option
 @repo_options
 def info(here: Path, profile: str | None, configs: Path | None, shells_repo: Path | None) -> None:
     """Show the project's shell: what is in it and what it is built from."""
@@ -840,58 +847,56 @@ def info(here: Path, profile: str | None, configs: Path | None, shells_repo: Pat
 
 
 @main.command(context_settings=CONTEXT)
-@click.option(
-    '-C',
-    '--dir',
-    'here',
-    default='.',
-    type=click.Path(file_okay=False, path_type=Path),
-    help='A folder in a project to check too. [default: here]',
-)
+@dir_option
 @repo_options
 def doctor(
     here: Path, profile: str | None, configs: Path | None, shells_repo: Path | None
 ) -> None:
     """Check what shells need: nix, flakes, direnv, nix-direnv, the repos, and this project."""
-    checks = [
-        status.program('nix', ['--version'], 'install nix (https://nixos.org/download)'),
-        status.flakes_enabled() if shutil.which('nix') else None,
+    checks = [status.program('nix', ['--version'], 'install nix (https://nixos.org/download)')]
+    if shutil.which('nix'):
+        checks.append(status.flakes_enabled())
+    checks += [
         status.program('direnv', ['version'], 'enable programs.direnv (src/modules/direnv.nix)'),
         status.nix_direnv(settings.config_path().parent.parent),
     ]
     found = setup(profile, configs, shells_repo)
-    for name, attribute in (('configs repo', 'configs'), ('shells repo', 'shells_dir')):
-        try:
-            checks.append(status.Check(name, ok=True, detail=tilde(getattr(found, attribute))))
-        except click.ClickException as error:
-            checks.append(status.Check(name, ok=False, detail=error.message))
+    checks += [
+        status.attempt('configs repo', lambda: tilde(found.configs)),
+        status.attempt('shells repo', lambda: tilde(found.shells_dir)),
+    ]
     try:
         proj = project.find(here)
     except click.ClickException:
         proj = None
     if proj is not None:
-        allowed = status.direnv_allowed(proj.root)
-        checks.append(
-            status.Check(
-                '.envrc',
-                ok=allowed is not False,
-                detail=f'{tilde(proj.envrc)}' + ('' if allowed is not False else ': direnv allow'),
-            )
-        )
-        try:
-            tools.check_shell(proj.flake, proj.shell, _flake_args(found, proj))
-            checks.append(status.Check(f'shell {proj.shell}', ok=True, detail='evaluates'))
-        except click.ClickException as error:
-            checks.append(status.Check(f'shell {proj.shell}', ok=False, detail=error.message))
-    failed = 0
+        checks += _project_checks(found, proj)
     for check in checks:
-        if check is None:
-            continue
         mark = click.style('ok  ', fg='green') if check.ok else click.style('FAIL', fg='red')
-        failed += not check.ok
         click.echo(f'{mark} {check.name}: {check.detail}')
-    if failed:
+    if not all(check.ok for check in checks):
         raise SystemExit(1)
+
+
+def _project_checks(found: Setup, proj: project.Project) -> list[status.Check]:
+    """
+    Check a project's .envrc is allowed and its shell evaluates.
+
+    :param found: the setup
+    :param proj: the project
+    :return: the checks
+    """
+
+    def evaluate() -> str:
+        tools.check_shell(proj.flake, proj.shell, _flake_args(found, proj))
+        return 'evaluates'
+
+    blocked = status.direnv_allowed(proj.root) is False
+    detail = tilde(proj.envrc) + (': direnv allow' if blocked else '')
+    return [
+        status.Check('.envrc', ok=not blocked, detail=detail),
+        status.attempt(f'shell {proj.shell}', evaluate),
+    ]
 
 
 @main.command(context_settings=CONTEXT)

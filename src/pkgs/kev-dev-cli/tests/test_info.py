@@ -23,7 +23,7 @@ from click.shell_completion import BashComplete
 from kev_dev import status, tools
 from kev_dev.cli import complete_languages, complete_shells, main
 import pytest
-from tests.conftest import git, make_repo
+from tests.conftest import git
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -34,32 +34,33 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.usefixtures('path_dir')
 
 LOCK = {
-    'nodes': {'nixpkgs-unstable': {'locked': {'rev': 'f13cc2263db2abcdef', 'lastModified': 0}}}
+    'nodes': {
+        'nixpkgs-unstable': {'locked': {'rev': 'f13cc2263db2abcdef', 'lastModified': 1765238400}}
+    }
 }
 
 
 @pytest.fixture
-def made(home: Home, runner: CliRunner) -> Path:
+def full(home: Home, runner: CliRunner, made: Path) -> Path:
     """
-    Make a project whose shell has every kind of entry, committed.
+    Give the arm project's shell every kind of entry, and the configs repo a flake.lock.
 
     :param home: the home folder
     :param runner: the click runner
+    :param made: the project
     :return: the project folder
     """
     (home.configs / 'flake.lock').write_text(json.dumps(LOCK))
     git(home.configs, 'add', 'flake.lock')
     git(home.configs, 'commit', '-q', '-m', 'Lock')
-    root = make_repo(home.path / 'src' / 'arm', {'a.py': ''})
-    assert runner.invoke(main, ['create', str(root), '--commit', '-p', 'jq']).exit_code == 0
-    args = ['add', '-e', 'MODE=dev', '-s', 'refresh=make', '-C', str(root), '--commit']
-    assert runner.invoke(main, args).exit_code == 0
-    return root
+    args = ['add', 'jq', '-e', 'MODE=dev', '-e', 'LEVEL=3', '-s', 'refresh=make', '--commit']
+    assert runner.invoke(main, [*args, '-C', str(made)]).exit_code == 0
+    return made
 
 
-def test_info(home: Home, runner: CliRunner, made: Path) -> None:
+def test_info(home: Home, runner: CliRunner, full: Path) -> None:
     """Info shows the shell's contents and the commit and nixpkgs it is built from."""
-    result = runner.invoke(main, ['info', '-C', str(made)])
+    result = runner.invoke(main, ['info', '-C', str(full)])
     assert result.exit_code == 0, result.output
     head = git(home.configs, 'log', '-1', '--format=%h').strip()
     assert result.output.splitlines() == [
@@ -70,9 +71,10 @@ def test_info(home: Home, runner: CliRunner, made: Path) -> None:
         'Languages:    python',
         'Packages:     jq',
         'Env:          MODE = dev',
+        '              LEVEL = 3',
         'Commands:     refresh = make',
         f'Shells repo:  ~/src/my_nix_configs @ {head} DEVSHELLS: Update the arm shell (clean)',
-        'nixpkgs:      f13cc2263db2 (1970-01-01)',
+        'nixpkgs:      f13cc2263db2 (2025-12-09)',
         '.envrc:       ~/src/arm/.envrc (unknown)',
     ]
 
@@ -98,7 +100,7 @@ def test_info_work_and_missing_file(home: Home, runner: CliRunner) -> None:
     assert 'Configs:      ~/src/my_nix_configs @' in output
 
 
-def test_info_toml_with_nix_and_description(home: Home, runner: CliRunner, made: Path) -> None:
+def test_info_toml_with_nix_and_description(home: Home, runner: CliRunner, full: Path) -> None:
     """A .nix beside the TOML, a description, and a script table are all shown."""
     shells = home.configs / 'src/devshells/shells'
     (shells / 'arm.nix').write_text('{ ... }: { }\n')
@@ -106,7 +108,7 @@ def test_info_toml_with_nix_and_description(home: Home, runner: CliRunner, made:
     (shells / 'arm.toml').write_text(
         'description = "Arm"\n' + text.replace('refresh = "make"', 'refresh = { exec = "make" }')
     )
-    output = runner.invoke(main, ['info', '-C', str(made)]).output
+    output = runner.invoke(main, ['info', '-C', str(full)]).output
     assert '(+ arm.nix)' in output
     assert 'Description:  Arm' in output
     assert 'Commands:     refresh = make' in output
@@ -129,7 +131,7 @@ def test_direnv_allowed(home: Home, path_dir: Path) -> None:
     assert status.direnv_allowed(folder) is None
 
 
-def test_doctor_all_good(home: Home, runner: CliRunner, made: Path, path_dir: Path) -> None:
+def test_doctor_all_good(home: Home, runner: CliRunner, full: Path, path_dir: Path) -> None:
     """With every tool and repo in place, each check passes."""
     for name, output in (('nix', 'nix (Nix) 2.36.0'), ('direnv', '2.37.1')):
         script = path_dir / name
@@ -141,7 +143,7 @@ def test_doctor_all_good(home: Home, runner: CliRunner, made: Path, path_dir: Pa
     lib = home.path / '.config' / 'direnv' / 'lib'
     lib.mkdir(parents=True)
     (lib / 'hm-nix-direnv.sh').write_text('# nix-direnv\n')
-    result = runner.invoke(main, ['doctor', '-C', str(made)])
+    result = runner.invoke(main, ['doctor', '-C', str(full)])
     assert result.exit_code == 0, result.output
     assert [line.split(':')[0] for line in result.output.splitlines()] == [
         'ok   nix',
@@ -193,11 +195,19 @@ def test_locked_input_missing(tmp_path: Path) -> None:
     assert status.locked_input(tmp_path) is None
 
 
-def test_completion_script(runner: CliRunner) -> None:
-    """Completion prints click's script for the shell asked."""
-    result = runner.invoke(main, ['completion', 'bash'])
+@pytest.mark.parametrize(
+    ('shell', 'line'),
+    [
+        ('bash', 'complete -o nosort -F _kev_dev_completion kev-dev'),
+        ('zsh', '#compdef kev-dev'),
+        ('fish', 'complete --no-files --command kev-dev'),
+    ],
+)
+def test_completion_script(runner: CliRunner, shell: str, line: str) -> None:
+    """Completion prints the script for the shell asked, in that shell's own syntax."""
+    result = runner.invoke(main, ['completion', shell])
     assert result.exit_code == 0
-    assert '_KEV_DEV_COMPLETE' in result.output
+    assert line in result.output
 
 
 @pytest.mark.usefixtures('home')
