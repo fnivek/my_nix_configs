@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,6 @@ import click
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from pathlib import Path
     from typing import NoReturn
 
     Runner = Callable[[Sequence[str]], str]
@@ -101,16 +101,59 @@ def stage(repo: Path, path: Path, runner: Runner = run) -> None:
     runner(['git', '-C', str(repo), 'add', '--', str(path)])
 
 
-def commit(repo: Path, path: Path, message: str, runner: Runner = run) -> None:
+def commit(repo: Path, paths: Path | Sequence[Path], message: str, runner: Runner = run) -> None:
     """
-    Commit one file, leaving anything else staged or changed alone.
+    Commit some files (a removed one too), leaving anything else staged or changed alone.
 
     :param repo: the checkout
-    :param path: the file
+    :param paths: the files
     :param message: the commit message
     :param runner: runs git
     """
-    runner(['git', '-C', str(repo), 'commit', '-q', '-m', message, '--only', '--', str(path)])
+    files = [str(path) for path in ([paths] if isinstance(paths, Path) else paths)]
+    runner(['git', '-C', str(repo), 'commit', '-q', '-m', message, '--only', '--', *files])
+
+
+def tracked(repo: Path, path: Path, runner: Runner = run) -> bool:
+    """
+    Tell whether git knows a file (committed or staged).
+
+    :param repo: the checkout
+    :param path: the file
+    :param runner: runs git
+    :return: True when it is in the index
+    """
+    return bool(runner(['git', '-C', str(repo), 'ls-files', '--', str(path)]).strip())
+
+
+def move(repo: Path, old: Path, new: Path, runner: Runner = run) -> None:
+    """
+    Rename a file and stage the rename, whether git knew the file or not.
+
+    :param repo: the checkout
+    :param old: the file
+    :param new: its new path
+    :param runner: runs git
+    """
+    if tracked(repo, old, runner):
+        runner(['git', '-C', str(repo), 'mv', '--', str(old), str(new)])
+    else:
+        old.rename(new)
+        stage(repo, new, runner)
+
+
+def remove(repo: Path, path: Path, runner: Runner = run) -> None:
+    """
+    Delete a file and stage the deletion, whether git knew the file or not.
+
+    :param repo: the checkout
+    :param path: the file
+    :param runner: runs git
+    """
+    if tracked(repo, path, runner):
+        runner(['git', '-C', str(repo), 'rm', '-q', '-f', '--', str(path)])
+    else:
+        path.unlink()
 
 
 def system(runner: Runner = run) -> str:
