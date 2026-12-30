@@ -324,13 +324,17 @@ def test_help_has_examples(runner: CliRunner) -> None:
             {'kind': 'devcontainer', 'image': 'team:latest', 'prefix': 'robot'},
         ),
         (
-            ['--kind', 'devcontainer', '--image', 'team:latest', '--prefix', 'rb'],
-            {'kind': 'devcontainer', 'image': 'team:latest', 'prefix': 'rb'},
+            ['--kind', 'devcontainer', '--image', 'debian:12', '--prefix', 'rb'],
+            {'kind': 'devcontainer', 'image': 'debian:12', 'prefix': 'rb'},
         ),
         (['--kind', 'ros2', '--image', 'ros:jazzy'], {'kind': 'ros2', 'image': 'ros:jazzy'}),
         (
             ['--kind', 'moveit-pro', '--image', 'mp:dev'],
             {'kind': 'moveit-pro', 'image': 'mp:dev', 'username': 'kev'},
+        ),
+        (
+            ['--kind', 'moveit-pro', '--image', 'mp:9', '--username', 'arm'],
+            {'kind': 'moveit-pro', 'image': 'mp:9', 'username': 'arm'},
         ),
     ],
 )
@@ -355,6 +359,11 @@ def test_kinds(
     ('args', 'message'),
     [
         (['--kind', 'devcontainer'], '--kind devcontainer needs --image'),
+        (['--kind', 'moveit-pro'], '--kind moveit-pro needs --image'),
+        (
+            ['--kind', 'devcontainer', '--image', 'x', '--username', 'u'],
+            '--username does not apply to --kind devcontainer',
+        ),
         (['--image', 'x'], '--image does not apply to --kind kev'),
         (
             ['--kind', 'ros2', '--image', 'x', '--prefix', 'p'],
