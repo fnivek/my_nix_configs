@@ -87,15 +87,13 @@ def remove_list(
     :param document: the shell file
     :param key: the list's key
     :param values: what to remove
-    :param ordered: keep the order of the rest rather than sort, and drop the key when emptied
+    :param ordered: keep the order of the rest rather than sort
     :return: the values that were there
     """
     current = [str(value) for value in document.get(key, [])]
     gone = [value for value in dict.fromkeys(values) if value in current]
     rest = [value for value in current if value not in gone]
-    if gone and ordered and not rest:
-        del document[key]
-    elif gone:
+    if gone:
         document[key] = _array(rest, ordered=ordered)
     return gone
 

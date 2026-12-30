@@ -896,11 +896,8 @@ def _shell_rows(
         values = data.get(key)
         listed = ', '.join(map(str, values)) if isinstance(values, list) and values else '(none)'
         rows.append((title, listed))
-    label = 'Hooks'
     hooks = data.get('hooks')
-    for hook in hooks if isinstance(hooks, list) else []:
-        rows.append((label, str(hook)))
-        label = ''
+    rows += _titled('Hooks', [str(hook) for hook in hooks] if isinstance(hooks, list) else [])
     for table, title in (('env', 'Env'), ('scripts', 'Commands')):
         values = data.get(table)
         entries = values.items() if isinstance(values, dict) else ()

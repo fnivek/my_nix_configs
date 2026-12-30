@@ -250,7 +250,7 @@ def test_hooks_keep_their_order(home: Home, runner: CliRunner, made: Path) -> No
     assert 'hooks = ["make setup", "echo a"]' in shell_text(home)
     every = run(runner, 'remove', '-k', 'make setup', '-k', 'echo a', '-C', str(made))
     assert every.exit_code == 0, every.output
-    assert 'hooks' not in shell_text(home)
+    assert 'hooks = []' in shell_text(home)
 
 
 def test_hooks_in_info(runner: CliRunner, made: Path) -> None:
