@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING
 from kev_dev import tools
 from kev_dev.cli import main
 import pytest
-from tests.conftest import make_repo
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -45,22 +44,6 @@ while [ "$1" != --command ]; do shift; done
 shift
 exec "$@"
 """
-
-
-@pytest.fixture
-def made(home: Home, runner: CliRunner) -> Path:
-    """
-    Make a project whose shell has a project command, committed.
-
-    :param home: the home folder
-    :param runner: the click runner
-    :return: the project folder
-    """
-    root = make_repo(home.path / 'src' / 'arm', {'a.py': '', 'sub/b.py': ''})
-    assert runner.invoke(main, ['create', str(root), '--commit']).exit_code == 0
-    args = ['add', '-s', 'refresh=make', '-C', str(root), '--commit']
-    assert runner.invoke(main, args).exit_code == 0
-    return root
 
 
 @pytest.fixture
@@ -98,35 +81,27 @@ def test_run_execs_in_the_project_shell(
 
 
 @pytest.mark.usefixtures('execs')
-def test_run_lists_commands(runner: CliRunner, made: Path) -> None:
-    """With no command, run lists the project commands."""
+def test_run_lists_commands(runner: CliRunner, home: Home, made: Path) -> None:
+    """With no command, run lists the project commands, by description when they have one."""
+    path = home.configs / 'src/devshells/shells/arm.toml'
+    path.write_text(
+        path.read_text()
+        + '\n[scripts]\nrefresh = "make"\n'
+        + 'flash = { exec = "./flash", description = "Program it" }\n'
+    )
     result = runner.invoke(main, ['run', '-C', str(made)])
     assert result.exit_code == 0, result.output
     assert result.output.splitlines() == [
         'Commands of shell arm (kev-dev run NAME):',
         '  refresh          make',
+        '  flash            Program it',
     ]
 
 
 @pytest.mark.usefixtures('execs')
-def test_run_lists_described_commands(runner: CliRunner, home: Home, made: Path) -> None:
-    """A command with a description is listed by its description."""
-    path = home.configs / 'src/devshells/shells/arm.toml'
-    path.write_text(
-        path.read_text().replace(
-            'refresh = "make"', 'refresh = { exec = "make", description = "Rebuild" }'
-        )
-    )
-    result = runner.invoke(main, ['run', '-C', str(made)])
-    assert result.output.splitlines()[1] == '  refresh          Rebuild'
-
-
-@pytest.mark.usefixtures('execs')
-def test_run_without_commands(runner: CliRunner, home: Home) -> None:
+def test_run_without_commands(runner: CliRunner, made: Path) -> None:
     """A shell with no commands says how to add one, and how to run anything."""
-    root = make_repo(home.path / 'src' / 'plain', {'a.py': ''})
-    assert runner.invoke(main, ['create', str(root), '--commit']).exit_code == 0
-    result = runner.invoke(main, ['run', '-C', str(root)])
+    result = runner.invoke(main, ['run', '-C', str(made)])
     assert result.exit_code == 0, result.output
     assert 'has no project commands' in result.output
     assert 'kev-dev run -- COMMAND' in result.output

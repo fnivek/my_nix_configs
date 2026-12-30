@@ -984,14 +984,7 @@ Examples:
     help=RUN_HELP,
 )
 @click.argument('command', nargs=-1, type=click.UNPROCESSED, metavar='[COMMAND [ARG]...]')
-@click.option(
-    '-C',
-    '--dir',
-    'here',
-    default='.',
-    type=click.Path(file_okay=False, path_type=Path),
-    help='A folder in the project. [default: here]',
-)
+@dir_option
 @repo_options
 def run(
     command: tuple[str, ...],
