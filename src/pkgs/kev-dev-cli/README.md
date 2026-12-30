@@ -16,11 +16,22 @@ kev-dev add ripgrep -l rust             # add packages and languages to this pro
 kev-dev add -s 'refresh=task clean build' -e MODE=dev   # a project command, a variable
 kev-dev remove ripgrep -e MODE          # take them out again
 kev-dev edit                            # open the shell's file in $EDITOR (--nix: the .nix)
+kev-dev info                            # what this project's shell is and is built from
+kev-dev doctor                          # check nix, direnv and the repos, with fixes
 kev-dev shells                          # the shells and languages there are
 kev-dev where                           # the profile and repos this machine uses
 ```
 
-`kev-dev <command> --help` lists every option.
+`kev-dev <command> --help` lists every option. Tab completion (bash, zsh, fish) comes with the
+package, and completes shell names and languages.
+
+## Checking
+
+`kev-dev info` shows the project's shell: its file, kind, languages, packages, env and commands,
+the shells repo's commit (and whether it has uncommitted changes, which the shell is built from
+too), the pinned nixpkgs, and whether direnv allows the `.envrc`. `kev-dev doctor` checks nix
+(with flakes), direnv, nix-direnv, the repos and the project's shell, and says how to fix each
+failure. It exits 1 when one fails.
 
 ## What `create` does
 
