@@ -50,6 +50,7 @@ in
         "data"
         "hand"
         "mixed"
+        "scripted"
       ];
     assert loaded.data.GREETING == "hi";
     assert builtins.elem "jq" (inputs loaded.data);
@@ -62,6 +63,27 @@ in
     assert refused ./test-shells/bad-kind;
     assert refused ./test-shells/bad-package;
     pkgs.runCommand "devshell-load-shells" { } "touch $out";
+
+  # A shell's scripts run from the project root wherever they are called, stop at the first failing
+  # step, and are listed on entry with their descriptions.
+  devshell-scripts =
+    pkgs.runCommand "devshell-scripts"
+      { nativeBuildInputs = [ pkgs.git ] ++ loaded.scripted.scriptPackages; }
+      ''
+        fail() { echo "FAIL: $1"; exit 1; }
+        git init -q repo && cd repo
+        menu=$(. ${hookFile loaded.scripted})
+        echo "$menu" | grep -q 'where  *Write the project root' || fail "description not listed"
+        echo "$menu" | grep -q 'hello  *echo hi > hello.txt' || fail "command not listed"
+        . ${hookFile loaded.scripted} > /dev/null
+        mkdir -p deep/sub && cd deep/sub
+        hello && where
+        [ -f ../../hello.txt ] || fail "hello did not run from the root"
+        [ "$(cat ../../where.txt)" = "$(cd ../.. && pwd)" ] || fail "where ran in $(cat ../../where.txt)"
+        if broken; then fail "a failing step did not fail the command"; fi
+        [ ! -e ../../never-made ] || fail "steps after a failure ran"
+        touch $out
+      '';
 
   # Entering a shell in a repo subfolder writes the merged .helix/ files and the devcontainer.json
   # there, and excludes exactly those paths locally, once.

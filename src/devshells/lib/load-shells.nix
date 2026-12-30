@@ -33,6 +33,7 @@ let
     "packages"
     "env"
     "description"
+    "scripts"
   ];
 
   # A nixpkgs attribute path ("cmake", "python3Packages.numpy") to its package.
