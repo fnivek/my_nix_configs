@@ -4,6 +4,7 @@
   lib,
   buildStandardPythonPackage,
   python3Packages,
+  installShellFiles,
   git,
 }:
 buildStandardPythonPackage {
@@ -25,6 +26,16 @@ buildStandardPythonPackage {
   # The tests run real git on temporary repos.
   checkDependencies = [ git ];
   shellPackages = [ git ];
+
+  # Completions for bash, zsh and fish, from the command itself once it is wrapped. home-manager
+  # picks them up from the profile.
+  nativeBuildInputs = [ installShellFiles ];
+  postFixup = ''
+    installShellCompletion --cmd kev-dev \
+      --bash <($out/bin/kev-dev completion bash) \
+      --zsh <($out/bin/kev-dev completion zsh) \
+      --fish <($out/bin/kev-dev completion fish)
+  '';
 
   meta.mainProgram = "kev-dev";
 }
