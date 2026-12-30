@@ -33,21 +33,6 @@ pytestmark = pytest.mark.usefixtures('path_dir')
 SHELLS = 'src/devshells/shells'
 
 
-@pytest.fixture
-def made(home: Home, runner: CliRunner) -> Path:
-    """
-    Make a project with kev-dev create --commit, so the configs repo is clean again.
-
-    :param home: the home folder
-    :param runner: the click runner
-    :return: the project folder
-    """
-    root = make_repo(home.path / 'src' / 'arm', {'a.py': '', 'sub/b.py': ''})
-    result = runner.invoke(main, ['create', str(root), '--commit'])
-    assert result.exit_code == 0, result.output
-    return root
-
-
 def run(runner: CliRunner, *args: str, answer: str | None = None) -> Result:
     """
     Run kev-dev.
@@ -79,15 +64,16 @@ def test_rename_with_nix_file_and_commit(home: Home, runner: CliRunner, made: Pa
     (home.configs / SHELLS / 'arm.nix').write_text('{ ... }: { }\n')
     git(home.configs, 'add', '.')
     git(home.configs, 'commit', '-q', '-m', 'nix')
-    result = run(runner, 'rename', 'arm2', '-C', str(made), '--commit')
+    result = run(runner, 'rename', 'gripper', '-C', str(made), '--commit')
     assert result.exit_code == 0, result.output
-    assert sorted(path.name for path in (home.configs / SHELLS).glob('arm*')) == [
-        'arm2.nix',
-        'arm2.toml',
+    assert sorted(path.name for path in (home.configs / SHELLS).iterdir()) == [
+        'gripper.nix',
+        'gripper.toml',
+        'kev-dev.nix',
     ]
     assert git(home.configs, 'status', '--short') == ''
     assert git(home.configs, 'log', '-1', '--format=%s') == (
-        'DEVSHELLS: Rename the arm shell to arm2\n'
+        'DEVSHELLS: Rename the arm shell to gripper\n'
     )
 
 
@@ -95,9 +81,9 @@ def test_rename_an_uncommitted_shell(home: Home, runner: CliRunner) -> None:
     """A shell only staged (create without --commit) is renamed too."""
     root = make_repo(home.path / 'src' / 'arm', {'a.py': ''})
     assert run(runner, 'create', str(root)).exit_code == 0
-    result = run(runner, 'rename', 'arm2', '-C', str(root), '-y')
+    result = run(runner, 'rename', 'gripper', '-C', str(root), '-y')
     assert result.exit_code == 0, result.output
-    assert git(home.configs, 'status', '--short').splitlines() == [f'A  {SHELLS}/arm2.toml']
+    assert git(home.configs, 'status', '--short').splitlines() == [f'A  {SHELLS}/gripper.toml']
 
 
 def test_rename_rolls_back(home: Home, runner: CliRunner, made: Path) -> None:
@@ -201,12 +187,20 @@ def test_delete_uncommitted(home: Home, runner: CliRunner) -> None:
     assert git(home.configs, 'status', '--short') == ''
 
 
-@pytest.mark.parametrize('name', ['kev-dev', 'default', 'nothing-here'])
-def test_delete_refuses(home: Home, runner: CliRunner, name: str) -> None:
+@pytest.mark.parametrize(
+    ('name', 'error'),
+    [
+        ('kev-dev', 'kev-dev is a shared shell'),
+        ('default', 'default is a shared shell'),
+        ('nothing-here', 'no file for shell nothing-here'),
+    ],
+)
+def test_delete_refuses(home: Home, runner: CliRunner, name: str, error: str) -> None:
     """The shared shells are not deleted, and a missing one is an error."""
     before = home.snapshot()
     result = run(runner, 'delete', name, '-y')
     assert result.exit_code == 1
+    assert error in result.output
     assert home.snapshot() == before
 
 
@@ -217,8 +211,8 @@ def test_envrc_rename_keeps_the_rest() -> None:
         'use flake "$HOME/work/k#arm" "--override-input" "my-nix-configs" "path:$HOME/c"\n'
         'export EXTRA=1\n'
     )
-    assert envrc.rename(text, 'arm2') == (
-        '# Dev shell: arm2. Written by kev-dev (kev-dev --help).\n'
-        'use flake "$HOME/work/k#arm2" "--override-input" "my-nix-configs" "path:$HOME/c"\n'
+    assert envrc.rename(text, 'left-leg') == (
+        '# Dev shell: left-leg. Written by kev-dev (kev-dev --help).\n'
+        'use flake "$HOME/work/k#left-leg" "--override-input" "my-nix-configs" "path:$HOME/c"\n'
         'export EXTRA=1\n'
     )

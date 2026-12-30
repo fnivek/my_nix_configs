@@ -934,7 +934,8 @@ def rename(  # noqa: PLR0913 (one parameter per option)
     proj = project.find(here)
     new = naming.check(new_name)
     files = _project_shell_files(proj)
-    if files == [path for path in files if path.suffix == '.nix']:
+    toml = next((path for path in files if path.suffix == '.toml'), None)
+    if toml is None:
         message = f'shell {proj.shell} is written by hand in Nix: rename its file and name by hand'
         raise click.ClickException(message)
     args = _flake_args(found, proj)
@@ -946,28 +947,25 @@ def rename(  # noqa: PLR0913 (one parameter per option)
     own = {path.relative_to(proj.flake).as_posix() for path in files}
     _confirm_clean({proj.flake}, yes=yes, adding=True, ignore=own)
 
-    envrc_text = proj.envrc.read_text()
+    envrc_text, toml_text = proj.envrc.read_text(), toml.read_text()
     for old_path, new_path in moves:
         tools.move(proj.flake, old_path, new_path)
-    toml = next(new_path for _, new_path in moves if new_path.suffix == '.toml')
-    toml.write_text(
-        toml.read_text().replace(f'# The {proj.shell} shell,', f'# The {new} shell,', 1)
-    )
-    tools.stage(proj.flake, toml)
+    new_toml = toml.with_name(f'{new}.toml')
+    new_toml.write_text(toml_text.replace(f'# The {proj.shell} shell,', f'# The {new} shell,', 1))
+    tools.stage(proj.flake, new_toml)
     proj.envrc.write_text(envrc.rename(envrc_text, new))
     try:
         tools.check_shell(proj.flake, new, args)
     except click.ClickException:
         for old_path, new_path in moves:
             tools.move(proj.flake, new_path, old_path)
-        toml_back = next(old for old, _ in moves if old.suffix == '.toml')
-        toml_back.write_text(
-            toml_back.read_text().replace(f'# The {new} shell,', f'# The {proj.shell} shell,', 1)
-        )
-        tools.stage(proj.flake, toml_back)
+        toml.write_text(toml_text)
+        tools.stage(proj.flake, toml)
         proj.envrc.write_text(envrc_text)
         raise
-    click.echo(f'Renamed shell {proj.shell} to {new} ({tilde(toml)}), and {tilde(proj.envrc)}.')
+    click.echo(
+        f'Renamed shell {proj.shell} to {new} ({tilde(new_toml)}), and {tilde(proj.envrc)}.'
+    )
     if commit:
         paths = [path for move_ in moves for path in move_]
         tools.commit(proj.flake, paths, f'DEVSHELLS: Rename the {proj.shell} shell to {new}')
