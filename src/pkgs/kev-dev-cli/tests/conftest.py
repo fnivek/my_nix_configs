@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 import click
 from click.testing import CliRunner
 from kev_dev import tools
+from kev_dev.cli import main
 import pytest
 
 if TYPE_CHECKING:
@@ -203,3 +204,19 @@ def direnv_log(path_dir: Path) -> Path:
     script.write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
     script.chmod(0o755)
     return log
+
+
+@pytest.fixture
+def made(home: Home, runner: CliRunner, path_dir: Path) -> Path:  # noqa: ARG001 (PATH)
+    """
+    Make a project with kev-dev create --commit, so the configs repo is clean again.
+
+    :param home: the home folder
+    :param runner: the click runner
+    :param path_dir: PATH, so no real direnv runs
+    :return: the project folder
+    """
+    root = make_repo(home.path / 'src' / 'arm', {'a.py': '', 'sub/b.py': ''})
+    result = runner.invoke(main, ['create', str(root), '--commit'])
+    assert result.exit_code == 0, result.output
+    return root
