@@ -156,31 +156,44 @@
           {
             ${system} =
               let
-                inherit (devshells system) mkKevShell;
+                inherit (devshells system) mkKevShell shells;
+                # A shell made here (for the VM or a package) must not hide a general shell of
+                # the same name: `use flake ...#kev-dev` would load the wrong one, silently.
+                guard =
+                  extra:
+                  let
+                    clash = builtins.attrNames (builtins.intersectAttrs shells extra);
+                  in
+                  if clash == [ ] then
+                    extra
+                  else
+                    throw "devShells: ${toString clash} would hide the general shell of that name in src/devshells/shells/: rename the package or tool";
               in
-              {
-                vm = mkKevShell {
-                  name = "vm";
-                  languages = [
-                    "bash"
-                    "nix"
-                  ];
-                  inputsFrom = [ vm.shell ];
-                };
-              }
-              # Every Python package's shell: its environment from the Python standard
-              # (src/pkgs/python-package.nix), with the editor layer on top.
-              // nixpkgs.lib.mapAttrs (
-                name: package:
-                mkKevShell {
-                  inherit name;
-                  languages = [
-                    "python"
-                    "toml"
-                  ];
-                  inputsFrom = [ package.devShell ];
+              guard (
+                {
+                  vm = mkKevShell {
+                    name = "vm";
+                    languages = [
+                      "bash"
+                      "nix"
+                    ];
+                    inputsFrom = [ vm.shell ];
+                  };
                 }
-              ) (nixpkgs.lib.filterAttrs (_: package: package ? devShell) localPackages);
+                # Every Python package's shell: its environment from the Python standard
+                # (src/pkgs/python-package.nix), with the editor layer on top.
+                // nixpkgs.lib.mapAttrs (
+                  name: package:
+                  mkKevShell {
+                    inherit name;
+                    languages = [
+                      "python"
+                      "toml"
+                    ];
+                    inputsFrom = [ package.devShell ];
+                  }
+                ) (nixpkgs.lib.filterAttrs (_: package: package ? devShell) localPackages)
+              );
           };
 
       nixosConfigurations = builtins.listToAttrs (
